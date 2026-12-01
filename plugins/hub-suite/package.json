@@ -1,12 +1,13 @@
 {
   "name": "dsh-hub-suite",
-  "version": "0.1.2",
+  "version": "0.1.4",
   "description": "AI-Agent-Hub 的 DSH 插件套装：一条命令装齐 project-room / hub-desktop-ui / callout / quota-panel / reminders / tool-policy / curator / branch（含依赖闭包）。其他插件包：dsh-hub-core、dsh-compact-tool 等由依赖自动带入。",
   "type": "module",
   "bin": {
-    "dsh-hub-suite": "./install.mjs"
+    "dsh-hub-suite": "install.mjs"
   },
   "files": [
+    "index.js",
     "install.mjs",
     "cordis.patch.yml",
     "README.md"
@@ -29,7 +30,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Genesi599/AI-Agent-Hub.git",
-    "directory": "dsh/plugins/hub-suite"
-  }
+    "url": "https://github.com/Genesi599/dsh-plugins.git",
+    "directory": "plugins/hub-suite"
+  },
+  "main": "./index.js"
 }
