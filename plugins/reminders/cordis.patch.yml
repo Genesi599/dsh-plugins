@@ -8,6 +8,8 @@
           - session_memory_check.py
           - report_navigation_reminder.py
           - hpc_parallel_check.py
+          - hpc_compute_node_only_reminder.py
+          - server_data_provenance_reminder.py
           - memory_update_reminder.py
           - drawing_standards_check.py
           - fork_prompt_reminder.py
@@ -21,6 +23,11 @@
           - url_format_reminder.py
           - media_link_check.py
           - zotero_first_reminder.py
+          - literature_zotero_manage_reminder.py
+          - paper_format_standard_reminder.py
+          - ppt_flow_standard_reminder.py
+          - docsify_report_entry_reminder.py
+          - report_fig_sync_reminder.py
           - wiki_write_reminder.py
           - memory_route_reminder.py
           - ai_query_reminder.py
@@ -31,4 +38,8 @@
           - analysis_method_standards_reminder.py
           - figure_text_consistency_reminder.py
           - no_defensive_disclaimer_reminder.py
+          - species_term_consistency_reminder.py
+          - report_plain_prose_reminder.py
+          - superseded_artifact_reminder.py
           - taskline_upkeep_reminder.py
+          - pdf_file_lock_check.py

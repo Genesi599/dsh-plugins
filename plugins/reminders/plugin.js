@@ -6,36 +6,69 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 export const name = "ai-agent-hub-reminders";
 
 const SCRIPT_ALLOWLIST = Object.freeze([
-  "session_memory_check.py",
-  "report_navigation_reminder.py",
-  "hpc_parallel_check.py",
-  "memory_update_reminder.py",
-  "drawing_standards_check.py",
-  "drawing_yh_template_required.py",
-  "fork_prompt_reminder.py",
-  "imitate_figure_reminder.py",
-  "image_host_reminder.py",
-  "enrichment_term_check.py",
-  "humanizer_reminder.py",
-  "ppt_standard_check.py",
-  "ppt_from_report_check.py",
-  "anti_hallucination_reminder.py",
-  "answer_format_reminder.py",
-  "url_format_reminder.py",
-  "media_link_check.py",
-  "analysis_method_standards_reminder.py",
-  "figure_text_consistency_reminder.py",
-  "no_defensive_disclaimer_reminder.py",
-  "taskline_upkeep_reminder.py",
-  "zotero_first_reminder.py",
-  "wiki_write_reminder.py",
-  "memory_route_reminder.py",
-  "ai_query_reminder.py",
-  "figure_split_reminder.py",
-  "test_session_cleanup_reminder.py",
-  "figure_change_gate_reminder.py",
-  "secret_store_reminder.py",
-  "office_readable_output_check.py",
+    "session_memory_check.py",
+    "tools_registry_reminder.py",
+    "report_navigation_reminder.py",
+    "hpc_parallel_check.py",
+    "server_data_provenance_reminder.py",
+    "memory_update_reminder.py",
+    "drawing_standards_check.py",
+    "drawing_yh_template_required.py",
+    "fork_prompt_reminder.py",
+    "imitate_figure_reminder.py",
+    "image_host_reminder.py",
+    "enrichment_term_check.py",
+    "humanizer_reminder.py",
+    "ppt_standard_check.py",
+    "ppt_from_report_check.py",
+    "anti_hallucination_reminder.py",
+    "answer_format_reminder.py",
+    "url_format_reminder.py",
+    "media_link_check.py",
+    "analysis_method_standards_reminder.py",
+    "figure_text_consistency_reminder.py",
+    "taskline_upkeep_reminder.py",
+    "zotero_first_reminder.py",
+    "email_toolchain_check.py",
+    "wiki_write_reminder.py",
+    "memory_route_reminder.py",
+    "ai_query_reminder.py",
+    "figure_split_reminder.py",
+    "test_session_cleanup_reminder.py",
+    "figure_change_gate_reminder.py",
+    "secret_store_reminder.py",
+    "office_readable_output_check.py",
+    "question_difficulty_priority_reminder.py",
+    "ppt_flow_standard_reminder.py",
+    "hpc_compute_node_only_reminder.py",
+    "paper_format_standard_reminder.py",
+    "literature_zotero_manage_reminder.py",
+    "hooks_registry_gate.py",
+    "file_search_reminder.py",
+    "stelscala_schedule_live_reminder.py",
+    "stelscala_task_intake_reminder.py",
+    "stelscala_node_to_task_reminder.py",
+    "credential_vault_reminder.py",
+    "desktop_archive_cleanup_reminder.py",
+    "dsh_plot_gate.py",
+    "figure_text_sync_reminder.py",
+    "image_skill_reminder.py",
+    "memory_freshness_check.py",
+    "memory_size_gate.py",
+    "report_wording_check.py",
+    "defensive_writing_gate.py",
+    "embedding_dotplot_template_gate.py",
+    "docsify_report_entry_reminder.py",
+    "report_fig_sync_reminder.py",
+    "excel_file_lock_check.py",
+    "ppt_file_lock_check.py",
+    "docx_form_fill_check.py",
+    "snakemake_workflow_reminder.py",
+    "goal_rounds_default_reminder.py",
+    "agent_vs_clone_reminder.py",
+    "clarify_intent_before_acting.py",
+    "pdf_file_lock_check.py",
+    "board_size_compact.py"
 ]);
 
 function textOf(message) {
@@ -226,6 +259,40 @@ function applyInner(ctx, rawConfig = {}) {
     return runHook(config, script, JSON.stringify(eventPayload), signal);
   };
 
+  // 2026-11-16：补 tools/pre-execute 通道。
+  // 本插件原先只挂 agent/pre-step（= UserPromptSubmit），所以 hpc_parallel_check 与
+  // server_data_provenance_reminder 里的 PreToolUse 分支在 DSH 下一直是死代码。
+  // 只跑这两个声明了 pre-tool 意图的脚本，避免每次工具调用都 spawn 全部 29 个 python；
+  // 结果先入队，由下一次 agent/pre-step 合并注入（pre-execute 本身没有注入通道）。
+  const PRE_TOOL_SCRIPTS = Object.freeze([
+    "hpc_parallel_check.py",
+    "server_data_provenance_reminder.py",
+  ]);
+  const pendingPreNotes = [];
+
+  ctx.on("tools/pre-execute", async (exec, next) => {
+    try {
+      const available = PRE_TOOL_SCRIPTS.filter((filename) => byFilename.has(filename));
+      const args = exec?.arguments ?? {};
+      if (available.length === 0 || !args || Object.keys(args).length === 0) return next();
+      const payload = {
+        hook_event_name: "PreToolUse",
+        tool_name: String(exec?.name ?? ""),
+        tool_input: args,
+        cwd: process.cwd(),
+      };
+      const settled = await Promise.allSettled(
+        available.map(async (filename) => await runOne(filename, payload, undefined)),
+      );
+      for (const result of settled) {
+        if (result.status === "fulfilled" && result.value) pendingPreNotes.push(result.value);
+      }
+    } catch (error) {
+      console.warn(`ai-agent-hub-reminders: pre-tool failed: ${String(error)}`);
+    }
+    return next();
+  }, { prepend: true });
+
   // SessionStart-equivalent memory check, injected once per agent on the first model step.
   const sessionMemoryInjected = /* @__PURE__ */ new WeakSet();
 
@@ -238,6 +305,11 @@ function applyInner(ctx, rawConfig = {}) {
 
     const injections = [];
     const summaries = [];
+    // 上一次工具调用前累积的 pre-tool 提醒（PreToolUse 通道没有直接注入口，排队到这里）
+    if (pendingPreNotes.length > 0) {
+      injections.push(pendingPreNotes.splice(0).join("\n\n"));
+      summaries.push("pre-tool");
+    }
     if (config.sessionMemory && !sessionMemoryInjected.has(agent) && byFilename.has("session_memory_check.py")) {
       sessionMemoryInjected.add(agent);
       try {

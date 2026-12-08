@@ -31,14 +31,18 @@ appearance options.
 
 ## Install
 
-Install just this plugin:
+### Install just this plugin
 
 ```sh
-dsh plugin --profile web add dsh-hub-desktop-ui
+dsh plugin --profile <profile> add dsh-hub-desktop-ui
 ```
 
-Or install the whole AI-Agent-Hub set — this plugin plus the other seven — with one
-command:
+Replace `<profile>` with your DSH profile name (`dsh plugin --profile <name> list` lists them).
+Installing this plugin alone does **not** pull in the other AI-Agent-Hub plugins — use the
+suite below for the full set.
+
+
+### Install the full suite
 
 ```sh
 npx dsh-hub-suite            # preview first with: npx dsh-hub-suite --dry-run
@@ -51,8 +55,8 @@ Harness afterwards.
 ### Updating
 
 ```sh
-dsh plugin --profile web update dsh-hub-desktop-ui   # within the current major range
-dsh plugin --profile web add dsh-hub-desktop-ui@latest
+dsh plugin --profile <profile> update dsh-hub-desktop-ui   # within the current major range
+dsh plugin --profile <profile> add dsh-hub-desktop-ui@latest
 ```
 
 Restart DSH after updating — client plugins are assembled at page load.
@@ -78,7 +82,7 @@ appearance follows whatever theme you have selected.
 ## Removing
 
 ```sh
-dsh plugin --profile web remove dsh-hub-desktop-ui
+dsh plugin --profile <profile> remove dsh-hub-desktop-ui
 ```
 
 Then restart DSH.

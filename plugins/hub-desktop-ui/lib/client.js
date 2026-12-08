@@ -641,9 +641,15 @@ html[data-hub-room] .hub-rate-hint {
 
     /** 稳定的项目配色：同一项目永远同一颜色（哈希到色相）。 */
     function projectHue(seed) {
+      // 2026-12-05：**不要加 >>> 0**。
+      // 侧栏与标题必须用同一个哈希；实测侧栏（旧版渲染）用的是不截断的完整数值
+      // 再取模，而 `>>> 0` 会在长项目名上截断到 32 位，导致两者算出不同色相：
+      //   PrimCell        → 不截断 192，截断 136（侧栏实测 192）
+      //   B细胞清除课题    → 不截断 107，截断 275（侧栏实测 108）
+      //   应用开发/日常/Book 都是短名字，两者恰好相同，所以问题只在长名字上出现。
       let hash = 0;
-      for (const ch of String(seed)) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
-      return hash % 360;
+      for (const ch of String(seed)) hash = hash * 31 + ch.codePointAt(0);
+      return Math.abs(hash) % 360;
     }
 
     /**
@@ -716,10 +722,41 @@ html[data-hub-room] .hub-rate-hint {
       }
       if (changed) saveHueStore();
     }
-    function uniqueHue(seed) {
-      loadHueStore();
-      const hit = hueRegistry.map.get(String(seed));
-      return hit !== undefined ? hit : projectHue(seed);
+    /**
+ * 项目色相：**纯函数，只看名字**（2026-12-04 三版）。
+ *
+ * 前两版都依赖 localStorage 里的分配表（hueRegistry），结果出现分叉：
+ * 侧栏在首次渲染时表还是空的 → 走哈希；标题由 MutationObserver 事后上色
+ * → 读到表里的分配值。同一个项目名，两处差出几十度色相。
+ *
+ * 现在彻底去掉状态依赖：色相 = projectHue(normalizeSeed(name))。
+ * 同一个项目名，无论在哪个组件、什么时候、第几次启动，永远是同一个颜色。
+ * 代价是不同项目可能撞色（哈希 %360），但项目数远小于 360，实测未撞。
+ */
+function uniqueHue(seed) {
+  return projectHue(normalizeSeed(seed));
+}
+
+    /**
+     * 归一化取色 seed（2026-12-03）：侧栏用 row.name、标题用「项目 · 成员」切出来的
+     * project，两个来源可能夹带 emoji / 零宽字符 / 首尾空白，字符串不等就会被当成
+     * 两个项目、分配两个色。统一去掉 emoji 变体选择符与零宽字符，再 trim。
+     */
+    function normalizeSeed(seed) {
+      let s = String(seed == null ? '' : seed);
+      // 零宽字符 + 变体选择符 + 键帽
+      s = s.replace(/[\u200B-\u200F\uFEFF\uFE0E\uFE0F\u20E3]/g, '');
+      // emoji 区段（含补充平面平面 1 的符号区、杂项符号、装饰符号）
+      s = s.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu, '');
+      // 2026-12-04：侧栏项目名取自 .hub/projects 目录名（"B细胞清除课题"），
+        // 会话标题取 displayTitle 前缀（"B 细胞清除课题 · 生信分析师"→带空格）。
+        // 同一项目两处差一个空格，哈希就落到完全不同的色相。去掉全部空白归一。
+        return s.replace(/\s+/g, '').trim();
+    }
+
+    /** 项目名的唯一取色出口：所有「项目名上色」都走它，杜绝各写各的 hsl(...)。 */
+    function projectColor(name) {
+      return `hsl(${uniqueHue(name)} 50% 68%)`;
     }
 
     /** 插件 apply 时留下的 client 上下文，供组件里取服务。 */
@@ -1885,7 +1922,15 @@ function loadRunbarUnread() {
      * 有分身时多一行状态行：`● 任务名 3m12s`（运行中，绿点+时长）/ `○ 任务名`（空闲，暗点），
      * 运行中的排前面；悬停 tooltip 给全量名单。 */
     function AgentChip(props) {
-      const { id, title, hint, hue, running, elapsed, active, onOpen, onRename, onContextMenu: onChipContextMenu, onCloneContextMenu, avatar, count, clones } = props;
+      const { id, title, hint, hue, running, awaiting, elapsed, active, onOpen, onRename, onContextMenu: onChipContextMenu, onCloneContextMenu, avatar, count, clones } = props;
+      // 「本轮在做什么」可见行（2026-11-23 用户令：只看悬停 tooltip 找不到 → 直接排在 chip 第二行）。
+      // 探针取到数据后广播事件，这里重渲染一次即可显示；没数据时这一行不渲染。
+      const [, bumpPreview] = React.useState(0);
+      React.useEffect(() => {
+        const onChange = () => bumpPreview((n) => n + 1);
+        window.addEventListener('hub-turn-preview', onChange);
+        return () => window.removeEventListener('hub-turn-preview', onChange);
+      }, []);
       const initial = (title.trim()[0] || '·').toUpperCase();
       const chipAvatar = avatarOf(title, { avatar });
       return h(
@@ -1894,7 +1939,8 @@ function loadRunbarUnread() {
           type: 'button',
           className: 'hub-chip',
           'data-active': active ? '1' : '0',
-          title: hint || title,
+          'data-session-id': id,
+          title: chipTitleWithTurnPreview(id, hint || title),
           // 右键菜单（2026-10-23 用户要求）：改名 / 归档 / 复制 sessionId / 复制标题
           onContextMenu: (event) => {
             if (!onChipContextMenu) return;
@@ -1976,28 +2022,52 @@ function loadRunbarUnread() {
             },
           }, String(count))
           : null,
-        running
+        (running || awaiting)
           ? h('span', {
             className: 'hub-running-dot',
-            title: '运行中',
+            title: awaiting ? '等你回答' : '运行中',
             style: {
               width: '6px', height: '6px', borderRadius: '50%', flex: '0 0 auto',
-              background: 'var(--dsw-alias-state-success-primary)',
+              background: awaiting
+                ? 'var(--dsw-alias-state-warning-primary, #d08a2e)'
+                : 'var(--dsw-alias-state-success-primary)',
+              // 等你回答时不要脉冲动画（脉冲=还在跑）
+              animation: awaiting ? 'none' : undefined,
             },
           })
           : null,
         // 2026-11-09 用户令「我说侧边栏这里」：本体行原来只在 running && elapsed 时显示时长，
         // 空闲就什么都不显示。改成总有值：运行中=已运行时长（绿），空闲=距上次活动（次要色）。
-        ((running && elapsed) || updatedAt)
+        ((running && elapsed) || awaiting || updatedAt)
           ? h('span', {
-            title: running ? `本轮已运行 ${elapsed || ''}`.trim() : '距上次活动',
+            title: awaiting
+              ? '已停下来等你回答'
+              : (running ? `本轮已运行 ${elapsed || ''}`.trim() : '距上次活动'),
             style: {
               flex: '0 0 auto', fontSize: '9px', lineHeight: 1,
               fontVariantNumeric: 'tabular-nums',
-              color: running ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-label-secondary)',
+              color: awaiting
+                ? 'var(--dsw-alias-state-warning-primary, #d08a2e)'
+                : (running ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-label-secondary)'),
             },
-          }, running && elapsed ? elapsed : relTime(updatedAt))
+          }, awaiting ? '等你回答' : (running && elapsed ? elapsed : relTime(updatedAt)))
           : null,
+        // 「本轮在做什么」第二行（2026-11-23 用户令）：让「记不清每个对话在做什么」有可见答案，
+        // 不依赖去猜哪儿能悬停。9px 次要色单行截断；没有预览数据时整行不渲染。
+        (() => {
+          const got = TURN_PREVIEW.get(String(id || ''));
+          const line = got && got.prompt ? `本轮：${got.prompt}` : '';
+          if (!line) return null;
+          return h('span', {
+            title: chipTitleWithTurnPreview(id, hint || title),
+            style: {
+              flex: '1 1 100%', minWidth: 0, paddingTop: '1px',
+              fontSize: '9px', lineHeight: 1.3,
+              color: 'var(--dsw-alias-label-secondary)',
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            },
+          }, line);
+        })(),
         // —— 分身状态行（2026-10-21 规则统一：保留，但只列**未归档**分身——
         // 已归档的在数据源头（clonesOf）就被过滤，三处口径同一份名单）：
         // 运行中 `● 名 时长`，空闲 `○ 名` ——
@@ -3325,6 +3395,383 @@ function loadLooseHiddenSetForMirror() {
  * 渲染 `null` 不占视觉位置。**这是"代码在但没跑"的根治**：
  * 只要桌面进程活着，心跳就发，与哪套侧栏在渲染无关。
  */
+/* ── 侧栏 chip 的「这一轮在做什么」预览（2026-11-23 用户需求） ───────────────
+ * 用户原话：「有的时候开的对话太多了我会记不清每个对话是正在做什么」。
+ * 数据源 = 已有的只读接口 `/hub/session-events`（读持久事件，冷会话也能读），
+ * 不新增 Host 路由 ⇒ 不需要重启 DSH 就能生效。
+ * 取尾部事件里的最后一条 user/message 当「本轮在做什么」、最后一条 assistant/message
+ * 当「最近回复了什么」，各压成一行推进 chip 的原生 title（鼠标悬停即见）。
+ * 只对 DOM 里看得见的 chip 取数，缓存 90s，串行 fetch 避免一次打爆 Host。 */
+
+const TURN_PREVIEW = new Map();        // sessionId -> { prompt, reply, at }
+const TURN_PREVIEW_TTL = 120_000;
+const TURN_PREVIEW_MAX_CHIPS = 16;
+
+/** 压成一行并按字符截断。 */
+function clipOneLine(text, max) {
+  const flat = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!flat) return '';
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
+/** content 块数组 → 纯文本（只取 text 块，reasoning/tool-call 不进预览）。 */
+function textOfBlocks(content) {
+  if (!Array.isArray(content)) return '';
+  let out = '';
+  for (const block of content) {
+    if (block && block.type === 'text' && typeof block.text === 'string') out += block.text;
+  }
+  return out;
+}
+
+/** 尾部事件 → {prompt, reply}：最后一条用户消息 / 最后一条助手消息。 */
+function turnPreviewOfEvents(events) {
+  const list = Array.isArray(events) ? events : [];
+  let prompt = '';
+  let reply = '';
+  for (const event of list) {
+    if (!event || !event.data || !event.data.message) continue;
+    if (event.type === 'user/message') {
+      const text = textOfBlocks(event.data.message.content);
+      if (text.trim()) prompt = clipOneLine(text, 60);
+    } else if (event.type === 'assistant/message') {
+      const text = textOfBlocks(event.data.message.content);
+      if (text.trim()) reply = clipOneLine(text, 120);
+    }
+  }
+  return { prompt, reply };
+}
+
+/** chip 的 title：基础文案 + 本轮预览（无缓存时原样返回）。 */
+function chipTitleWithTurnPreview(id, base) {
+  const got = TURN_PREVIEW.get(String(id || ''));
+  if (!got || (!got.prompt && !got.reply)) return base;
+  const lines = [base];
+  if (got.prompt) lines.push(`本轮：${got.prompt}`);
+  if (got.reply) lines.push(`最近回复：${got.reply}`);
+  return lines.join('\n');
+}
+
+/**
+ * 取数探针：扫 DOM 里带 `data-session-id` 的 chip，为过期的补缓存，
+ * 并立刻改 title（不必等 React 重渲染）。挂在 shell.overlay，渲染 null。
+ */
+function TurnPreviewProbe() {
+  React.useEffect(() => {
+    let disposed = false;
+    const refresh = async () => {
+      const nodes = Array.from(document.querySelectorAll('.hub-chip[data-session-id]'))
+        .slice(0, TURN_PREVIEW_MAX_CHIPS);
+      if (!nodes.length) return;
+      for (const node of nodes) {
+        if (disposed) return;
+        const id = String(node.getAttribute('data-session-id') || '');
+        if (!id) continue;
+        const cached = TURN_PREVIEW.get(id);
+        if (cached && Date.now() - cached.at < TURN_PREVIEW_TTL) {
+          node.title = chipTitleWithTurnPreview(id, String(node.title || '').split('\n')[0]);
+          continue;
+        }
+        try {
+          const res = await fetch(`/hub/session-events?session=${encodeURIComponent(id)}&limit=400`);
+          if (!res.ok) continue;
+          const payload = await res.json();
+          let preview = turnPreviewOfEvents(payload && payload.events);
+          // 长轮次里尾部窗口可能已经不剩用户消息：按 lastSeq 回退 600 条再找一次本轮指令。
+          if (!preview.prompt && payload && Number(payload.lastSeq) > 0) {
+            const since = Math.max(0, Number(payload.lastSeq) - 600);
+            const back = await fetch(`/hub/session-events?session=${encodeURIComponent(id)}&since=${since}`);
+            if (back.ok) {
+              const backPayload = await back.json();
+              const more = turnPreviewOfEvents(backPayload && backPayload.events);
+              preview = { prompt: more.prompt || preview.prompt, reply: preview.reply || more.reply };
+            }
+          }
+          TURN_PREVIEW.set(id, { prompt: preview.prompt, reply: preview.reply, at: Date.now() });
+          // 基础文案取 title 的首行（预览行永远是新加的第 2/3 行），重复补丁不会叠加。
+          node.title = chipTitleWithTurnPreview(id, String(node.title || '').split('\n')[0]);
+        } catch (error) { /* 取不到就保持原 tooltip，不打扰用户 */ }
+      }
+    };
+    const first = setTimeout(refresh, 1200);
+    const timer = setInterval(refresh, 30_000);
+    return () => { disposed = true; clearTimeout(first); clearInterval(timer); };
+  }, []);
+  return null;
+}
+
+/**
+ * 对话区顶部悬浮条（2026-11-23 用户令：「可以在对话的最上面悬浮吗」）。
+ * 当前会话 = 侧栏里 `data-active="1"` 的 chip；标题/回答取自同一份 TURN_PREVIEW 缓存，
+ * 自己再按 10s 刷新一次（比 chip 的 30s 更贴近「现在在做什么」）。
+ * 定位：贴住 `[data-slot="conversation.chat.flow"]` 列的水平中线上沿，`pointer-events: none`，
+ * 所以永远不挡聊天内容与点击。没有会话或没有数据时整条不渲染。
+ */
+function TurnPreviewBar() {
+  const [line, setLine] = React.useState(null);
+  const [pos, setPos] = React.useState(null);
+  const [pending, setPending] = React.useState('');
+
+  React.useEffect(() => {
+    let disposed = false;
+    let lastId = '';
+    // 一次性自检上报（2026-11-23）：把「DOM 里到底找到什么、量到什么」写回
+    // `.hub/client-errors.log`，避免再靠猜。定位完成后删除。
+    let diagSent = false;
+    const report = (payload) => {
+      if (diagSent) return;
+      diagSent = true;
+      try {
+        fetch('/hub/client-error', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ kind: 'turn-bar-diag', at: new Date().toISOString(), ...payload }),
+        }).catch(() => {});
+      } catch (error) { /* 忽略 */ }
+    };
+
+    const measure = () => {
+      // ⚠️ Slot 外壳是 `display: contents`（内核 ANCHOR_STYLE），自身没有盒模型，
+      // getBoundingClientRect 恒为 0 —— 必须向上找到第一个有真实尺寸的祖先再量。
+      const realBox = (node) => {
+        let el = node;
+        for (let i = 0; el && i < 10; i += 1) {
+          const box = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+          if (box && box.width > 0 && box.height > 0) return box;
+          el = el.parentElement;
+        }
+        return null;
+      };
+      const flow = document.querySelector('[data-slot="conversation.chat.flow"]');
+      const header = document.querySelector('[data-slot="conversation.session.header"]');
+      const rect = flow ? realBox(flow) : null;
+      if (!rect) { setPos(null); return; }
+      const headerBox = header ? realBox(header) : null;
+      const top = headerBox ? headerBox.bottom + 6 : rect.top + 6;
+      const width = Math.max(240, Math.min(rect.width - 24, 900));
+      const mid = headerBox ? (headerBox.left + headerBox.width / 2) : (rect.left + rect.width / 2);
+      setPos({ top, left: mid, width });
+    };
+
+    const refresh = async (force) => {
+      measure();
+      const chips = document.querySelectorAll('.hub-chip');
+      // ⚠️ 2026-11-23 实测：当前布局里侧栏不是本插件的 `.hub-chip`，而是 project-room 的
+      // `button.pr-chip[data-session-id]`（诊断里 chips:0、sessionAttrs 全是 pr-chip）。
+      // 所以「当前会话」三级取法：①任意带 active 标记的 data-session-id 元素；
+      // ②用户最近一次点击的会话（捕获阶段记录，任何侧栏实现都覆盖）；③记不住就不显示。
+      const activeAny = document.querySelector('[data-session-id][data-active="1"]')
+        || document.querySelector('[data-session-id][aria-current="true"]');
+      const active = activeAny || null;
+      let id = active ? String(active.getAttribute('data-session-id') || '') : '';
+      if (!id) {
+        try { id = String(window.__hubTurnCurrentSession || sessionStorage.getItem('hub.turn.session') || ''); } catch (error) { id = ''; }
+      }
+      const dbg = {
+        chips: chips.length,
+        chipsWithId: document.querySelectorAll('.hub-chip[data-session-id]').length,
+        activeChips: document.querySelectorAll('.hub-chip[data-active="1"]').length,
+        hasFlow: Boolean(document.querySelector('[data-slot="conversation.chat.flow"]')),
+        hasHeader: Boolean(document.querySelector('[data-slot="conversation.session.header"]')),
+        id,
+        href: String(location.href).slice(-120),
+        sessionAttrs: Array.from(document.querySelectorAll('[data-session-id]'))
+          .slice(0, 6).map((el) => `${el.tagName.toLowerCase()}|cls=${String(el.className || '').slice(0, 18)}`
+            + `|active=${el.getAttribute('data-active')}|current=${el.getAttribute('aria-current')}`
+            + `|sel=${el.getAttribute('aria-selected')}`),
+        activeSessionEls: document.querySelectorAll('[data-session-id][data-active="1"]').length,
+        sidebarSlots: Array.from(document.querySelectorAll('[data-slot^="sidebar"]'))
+          .slice(0, 6).map((el) => el.getAttribute('data-slot')),
+      };
+      if (!id) {
+        report({ ...dbg, reason: 'no active chip with data-session-id' });
+        setLine(null);
+        setPending('');
+        return;
+      }
+      // 切换会话的第一帧：先清掉上一条旧内容、立刻显示「新会话 · 读取中」，
+      // 再去取数（实测取数 ~0.1s，慢的感觉来自原来的 10s 轮询节奏）。
+      if (id !== lastId) {
+        lastId = id;
+        setLine(null);
+        let label = '';
+        try {
+          label = String((active && active.textContent) || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+        } catch (error) { label = ''; }
+        setPending(label);
+      }
+      try {
+        const cached = TURN_PREVIEW.get(id);
+        // force=聊天区有新增内容（用户刚发消息 / 助手在回），必须绕过 15s 缓存立即重取，
+        // 否则「发了消息条上还是上一轮」。非 force（切换会话/定时）才吃缓存。
+        if (!force && cached && Date.now() - cached.at < 15_000) { render(cached); return; }
+        const res = await fetch(`/hub/session-events?session=${encodeURIComponent(id)}&limit=400`);
+        if (!res.ok) { report({ ...dbg, reason: 'session-events not ok', status: res.status }); return; }
+        const payload = await res.json();
+        let preview = turnPreviewOfEvents(payload && payload.events);
+        if (!preview.prompt && payload && Number(payload.lastSeq) > 0) {
+          const since = Math.max(0, Number(payload.lastSeq) - 600);
+          const back = await fetch(`/hub/session-events?session=${encodeURIComponent(id)}&since=${since}`);
+          if (back.ok) {
+            const backPayload = await back.json();
+            const more = turnPreviewOfEvents(backPayload && backPayload.events);
+            preview = { prompt: more.prompt || preview.prompt, reply: preview.reply || more.reply };
+          }
+        }
+        TURN_PREVIEW.set(id, { prompt: preview.prompt, reply: preview.reply, at: Date.now() });
+        report({ ...dbg, reason: 'fetched', events: (payload.events || []).length, total: payload.total,
+          promptLen: preview.prompt.length, replyLen: preview.reply.length });
+        if (disposed) return;
+        render(preview);
+      } catch (error) { report({ ...dbg, reason: 'exception', error: String((error && error.message) || error) }); }
+    };
+
+    const render = (preview) => {
+      if (!preview || (!preview.prompt && !preview.reply)) { setLine(null); setPending(''); return; }
+      setLine({
+        prompt: preview.prompt || '',
+        reply: preview.reply || '',
+      });
+      setPending('');
+    };
+
+    const first = setTimeout(refresh, 1500);
+    const timer = setInterval(refresh, 10_000);
+    window.addEventListener('resize', measure);
+    // 记住用户点开的会话：任何侧栏实现（本插件 chip / project-room pr-chip / 原生行）都覆盖。
+    const onClick = (event) => {
+      try {
+        let el = event.target;
+        for (let i = 0; el && i < 8; i += 1) {
+          const sid = el.getAttribute && el.getAttribute('data-session-id');
+          if (sid) {
+            window.__hubTurnCurrentSession = String(sid);
+            try { sessionStorage.setItem('hub.turn.session', String(sid)); } catch (error) { /* 忽略 */ }
+            setTimeout(refresh, 300);
+            return;
+          }
+          el = el.parentElement;
+        }
+      } catch (error) { /* 忽略 */ }
+    };
+    document.addEventListener('click', onClick, true);
+    // 会话切换的即时信号（2026-11-23 用户问「为什么切换要等好几秒」）：
+    // 原来只靠 10s 轮询 → 最坏等 10 秒。实测取数只要 ~0.1s，慢的是节奏。
+    // 这里盯住「活跃标记变化 / 会话标题变化 / 路由变化」，任一变就立刻重取（去抖 120ms）。
+    let switchTimer = null;
+    let lastRefreshAt = 0;
+    const scheduleRefresh = (force) => {
+      if (force) {
+        // 聊天区有新增内容（用户刚发消息 / 助手在回）：不能被 5s 闸门吞掉，
+        // 但也要限速——流式回复会持续产生 mutation，这里最多 1.2s 一次。
+        if (switchTimer) return;
+        switchTimer = setTimeout(() => {
+          switchTimer = null;
+          if (Date.now() - lastRefreshAt < 1200) return;
+          lastRefreshAt = Date.now();
+          refresh(true);
+        }, 200);
+        return;
+      }
+      if (switchTimer) return;
+      // 防抖 + 去噪：class 之类属性变化很频繁，只有「活跃会话真的变了」或距上次刷新 >5s
+      // 才真的去取数，否则退化成每帧一次请求。
+      switchTimer = setTimeout(() => {
+        switchTimer = null;
+        const nowActive = document.querySelector('[data-session-id][data-active="1"]')
+          || document.querySelector('[data-session-id][aria-current="true"]');
+        const nowId = nowActive ? String(nowActive.getAttribute('data-session-id') || '') : '';
+        const changed = nowId && nowId !== lastId;
+        if (!changed && Date.now() - lastRefreshAt < 5000) return;
+        lastRefreshAt = Date.now();
+        refresh();
+      }, 120);
+    };
+    let observer = null;
+    let flowObserver = null;
+    try {
+      observer = new MutationObserver(() => scheduleRefresh(false));
+      observer.observe(document.body, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-active', 'aria-current', 'aria-selected', 'class'],
+      });
+      const flowEl = document.querySelector('[data-slot="conversation.chat.flow"]');
+      if (flowEl) {
+        // 内容变化单独一条通道，且走 force（绕过 15s 缓存）——发消息后要立刻反映。
+        flowObserver = new MutationObserver(() => scheduleRefresh(true));
+        flowObserver.observe(flowEl, { childList: true, characterData: true, subtree: true });
+      }
+    } catch (error) { /* 观察失败就退回轮询 */ }
+    const onRoute = () => scheduleRefresh(false);
+    window.addEventListener('hashchange', onRoute);
+    window.addEventListener('popstate', onRoute);
+    return () => {
+      disposed = true;
+      clearTimeout(first);
+      clearInterval(timer);
+      if (switchTimer) clearTimeout(switchTimer);
+      if (observer) { try { observer.disconnect(); } catch (error) { /* 忽略 */ } }
+      if (flowObserver) { try { flowObserver.disconnect(); } catch (error) { /* 忽略 */ } }
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('hashchange', onRoute);
+      window.removeEventListener('popstate', onRoute);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, []);
+
+  if (!pos) return null;
+  if (!line) {
+    if (!pending) return null;
+    return h('div', {
+      style: {
+        position: 'fixed',
+        top: `${Math.round(pos.top)}px`,
+        left: `${Math.round(pos.left)}px`,
+        transform: 'translateX(-50%)',
+        maxWidth: `${Math.round(pos.width)}px`,
+        padding: '4px 12px',
+        borderRadius: '10px',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        border: '1px solid var(--dsw-alias-line-secondary)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: '10.5px',
+        lineHeight: 1.35,
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        pointerEvents: 'none',
+        zIndex: 60,
+      },
+    }, `${pending} · 读取本轮…`);
+  }
+  const parts = [];
+  if (line.prompt) parts.push(`本轮：${line.prompt}`);
+  if (line.reply) parts.push(`最近回复：${line.reply}`);
+  return h('div', {
+    style: {
+      position: 'fixed',
+      top: `${Math.round(pos.top)}px`,
+      left: `${Math.round(pos.left)}px`,
+      transform: 'translateX(-50%)',
+      maxWidth: `${Math.round(pos.width)}px`,
+      padding: '4px 12px',
+      borderRadius: '10px',
+      background: 'var(--dsw-alias-bg-layer-2)',
+      border: '1px solid var(--dsw-alias-line-secondary)',
+      boxShadow: '0 2px 10px rgba(0,0,0,0.18)',
+      color: 'var(--dsw-alias-label-secondary)',
+      fontSize: '10.5px',
+      lineHeight: 1.35,
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      pointerEvents: 'none',
+      zIndex: 60,
+    },
+  }, parts.join('   ·   '));
+}
+
 function OrderMirrorHeartbeat(props) {
   const workspaces = props.useWorkspaces ? props.useWorkspaces((s) => s) : null;
   const sessions = props.useSessions ? props.useSessions((s) => s) : null;
@@ -3632,6 +4079,113 @@ function HubWorkspaces(props) {
           runStart.current.delete(id);
         }
       }
+
+      // ── 等待用户回答（2026-12-05 用户令）──────────────────────────────────
+      // 场景：agent 调 `ask_user_question` 后停在等输入，DSH 仍报 running=true →
+      // 侧栏一直显示「运行中」+ 秒数，用户以为还在跑。
+      // 判据：拉该会话最后 30 条事件，若最后一条 tool/call 是 ask_user_question
+      // 且没有对应的 tool/result → 认为在等回答。
+      // 处理：这类会话从「运行中」移到「完成未读」组，芯片改标「等你回答」。
+      const [awaitingIds, setAwaitingIds] = React.useState(() => new Set());
+      const awaitByIdRef = React.useRef(byId);
+      awaitByIdRef.current = byId;
+      React.useEffect(() => {
+        let cancelled = false;
+        let timer = null;
+        let tickCount = 0;
+        // 诊断：effect 是否真的被调用（与 tick 内诊断区分）
+        try {
+          const cur0 = awaitByIdRef.current || {};
+          const ids0 = Object.keys(cur0);
+          const running0 = ids0.filter((x) => cur0[x] && cur0[x].running);
+          const bootPayload = JSON.stringify({
+            at: Date.now(),
+            total: ids0.length,
+            runningCount: running0.length,
+            sample: running0.slice(0, 3).map((x) => ({
+              id: String(x).slice(-8),
+              running: cur0[x].running,
+              blank: cur0[x].blank,
+              keys: Object.keys(cur0[x] || {}).slice(0, 12),
+            })),
+          });
+          localStorage.setItem('hub.awaiting.boot', bootPayload);
+          try { if (typeof pushHubPref === 'function') pushHubPref('hub.awaiting.boot', bootPayload); } catch (error) { /* ignore */ }
+        } catch (error) { /* 诊断失败忽略 */ }
+        const ASK_RE = /ask[_-]?user[_-]?question|user[_-]?question|ask[_-]?question/i;
+        const pendingOf = (events) => {
+          let lastCall = null;
+          const resultIds = new Set();
+          for (const e of events) {
+            if (!e) continue;
+            if (e.type === 'tool/call') lastCall = e;
+            else if (e.type === 'tool/result') {
+              const cid = toolCallIdOf(e);
+              if (cid) resultIds.add(cid);
+            }
+          }
+          if (!lastCall) return false;
+          if (!ASK_RE.test(toolNameOf(lastCall))) return false;
+          const cid = toolCallIdOf(lastCall);
+          return !(cid && resultIds.has(cid));
+        };
+        const tick = async () => {
+          const cur = awaitByIdRef.current || {};
+          const targets = Object.keys(cur).filter((id) => {
+            const s = cur[id];
+            return s && s.running && !s.blank;
+          });
+          if (!targets.length) {
+            try {
+              localStorage.setItem('hub.awaiting.diag', JSON.stringify({
+                at: Date.now(), ticks: ++tickCount, targets: 0,
+                awaiting: 0, awaitingIds: [], diag: ['no running sessions'],
+              }));
+            } catch (error) { /* 忽略 */ }
+            if (!cancelled) setAwaitingIds((prev) => (prev.size ? new Set() : prev));
+            return;
+          }
+          const next = new Set();
+          const diag = [];
+          await Promise.all(targets.map(async (id) => {
+            try {
+              const res = await fetch(`/hub/session-events?session=${encodeURIComponent(id)}&limit=30`);
+              if (!res.ok) { diag.push(`HTTP ${res.status}`); return; }
+              const data = await res.json();
+              const evs = (data && data.events) || [];
+              const pending = pendingOf(evs);
+              if (pending) next.add(String(id));
+              diag.push(`${evs.length}ev/${pending ? 'WAIT' : 'run'}`);
+            } catch (error) { diag.push(`ERR:${error && error.message}`); }
+          }));
+          // 诊断：结果写 localStorage（可从我这边离线读取），供定位判不出来的原因
+          try {
+            tickCount += 1;
+            const tickPayload = JSON.stringify({
+              at: Date.now(),
+              ticks: tickCount,
+              targets: targets.length,
+              awaiting: [...next].length,
+              awaitingIds: [...next],
+              diag,
+            });
+            localStorage.setItem('hub.awaiting.diag', tickPayload);
+            try { if (typeof pushHubPref === 'function') pushHubPref('hub.awaiting.diag', tickPayload); } catch (error) { /* ignore */ }
+          } catch (error) { /* 存储不可用就算了 */ }
+          if (cancelled) return;
+          setAwaitingIds((prev) => {
+            if (prev.size === next.size) {
+              let same = true;
+              for (const x of next) if (!prev.has(x)) { same = false; break; }
+              if (same) return prev;
+            }
+            return next;
+          });
+        };
+        timer = setInterval(tick, 2000);
+        const first = setTimeout(tick, 800);
+        return () => { cancelled = true; clearTimeout(first); clearInterval(timer); };
+      }, []);
 
       const openSession = (id) => {
         // 2026-10-27 十一修（用户："这样切换就不贴底了，还得手动滚"）：
@@ -4160,7 +4714,8 @@ function HubWorkspaces(props) {
                 elapsed: cloneRunning && startedAt ? formatDuration(nowTick - startedAt) : '',
               };
             }),
-            running: Boolean(byId[entry.id].running),
+            running: Boolean(byId[entry.id].running) && !awaitingIds.has(String(entry.id)),
+            awaiting: awaitingIds.has(String(entry.id)),
     // 空闲时也显示时长 → 需要会话的 updatedAt（2026-11-09 用户令：本体与分身都显示运行时长）
     updatedAt: (byId[entry.id] && byId[entry.id].updatedAt) || lastActiveOf(entry.id) || 0,
             elapsed: (() => {
@@ -4208,8 +4763,15 @@ function HubWorkspaces(props) {
       // 顶部「运行中」快捷栏（2026-10-23 用户要求）：所有正在跑的会话都能一眼看到、一点进去。
       // 2026-10-24 三态化（用户需求「完成未读」）：运行中（绿点+时长）/ 完成未读
       // （品牌色 ✓ 完成，保留待查看）/ 已读移出；当前打开的会话完成时直接移出不标未读。
+      // 等待回答的会话单独拎出来：它们 running=true 但实际已停，不该算「运行中」
+      const awaitingSessions = Object.values(byId)
+        .filter((session) => session && session.running && !session.blank
+          && awaitingIds.has(String(session.id))
+          && !looseHidden.has(String(session.id)))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
       const runningSessions = Object.values(byId)
         .filter((session) => session && session.running && !session.blank
+          && !awaitingIds.has(String(session.id))
           && !looseHidden.has(String(session.id)))
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
       // 未读 pill：数据取 byId 现势（标题随改名走），不在 byId 的已被 effect 清掉
@@ -4314,6 +4876,7 @@ function HubWorkspaces(props) {
         };
         runningSessions.forEach((session) => place(session, 'running'));
         unreadSessions.forEach((session) => place(session, 'done'));
+        awaitingSessions.forEach((session) => place(session, 'done'));
         return [...groups.values()].map((group) => {
           const members = [...group.running, ...group.done];
           const latestAt = members.reduce((max, m) => Math.max(max, m.updatedAt || 0), 0);
@@ -7864,6 +8427,60 @@ function HubWorkspaces(props) {
        三栏把手（`_handle`）拖动时写的同一个地方（探针实测：拖它 385px→348px 就是这么写的）。
        不装 MutationObserver、不做周期 enforcer，所以不会和任何别的写入者互相覆盖。
        上下限取官方 clampWidth(264, 420)：超出 420 的值会在下一次 React 重排被写回 420。 */
+    /* 2026-12-05 用户报「重启后宽度又自己变回默认」的修法。
+       这三个偏好原先只有 localStorage 一份；12-05 11:30 桌面端启动时，
+       %APPDATA%\@deepseek-ai\dsh-desktop\Local Storage\leveldb 是**整库新建**的
+       （leveldb 日志原文：`Creating DB ... since it was missing`），旧值随库一起消失 → 页面读不到 → 回默认。
+       现在 Host 端（本插件 index.js 的 /hub/ui-prefs）把同一组键另存到
+       ~/.dsh/hub-ui-prefs.json，客户端启动时回填 localStorage；localStorage 仍是实时读写层。 */
+    const HUB_PREF_KEYS = ['hub.sidebar.width', 'hub.conversation.width', 'hub.sidebar.fontScale', 'dsh.conversation.contentWidth'];
+    /** 把单个偏好推给 Host 落盘（失败不影响界面，退回纯 localStorage）。 */
+    function pushHubPref(key, value) {
+      try {
+        const prefs = {};
+        prefs[key] = value === null || value === undefined || value === '' ? null : String(value);
+        fetch('/hub/ui-prefs', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ prefs }),
+        }).then(() => {}).catch(() => {});
+      } catch (error) { /* ignore */ }
+    }
+    /** 启动时把 Host 文件里的偏好回填到 localStorage；返回是否发生了补写。
+     ⚠️ 只缓存**成功**结果：客户端插件是 immediately 加载的，可能比 Host 路由先就绪，
+     早先的 fetch 会失败；失败后必须允许后续重试，否则 Host 新增的键永远回填不过来
+     （2026-12-05 实测：fontScale 在 Host 文件里有，localStorage 一直缺）。 */
+    let hubPrefsRestore = null;
+    function restoreHubPrefs() {
+      if (hubPrefsRestore) return hubPrefsRestore;
+      hubPrefsRestore = (async () => {
+        try {
+          const res = await fetch('/hub/ui-prefs', { cache: 'no-store' });
+          if (!res.ok) { hubPrefsRestore = null; return false; }
+          const data = await res.json();
+          if (!data || data.ok !== true) { hubPrefsRestore = null; return false; }
+          const prefs = data.prefs || {};
+          let changed = false;
+          for (const key of HUB_PREF_KEYS) {
+            const value = prefs[key];
+            if (value === null || value === undefined || value === '') continue;
+            let current = null;
+            try { current = window.localStorage.getItem(key); } catch (error) { current = null; }
+            if (current === String(value)) continue;
+            try { window.localStorage.setItem(key, String(value)); changed = true; } catch (error) { /* ignore */ }
+          }
+          // Host 文件还没有的项：把页面现值补写上去（第一次启用这层持久化时自动 bootstrap）。
+          for (const key of HUB_PREF_KEYS) {
+            if (prefs[key]) continue;
+            let current = null;
+            try { current = window.localStorage.getItem(key); } catch (error) { current = null; }
+            if (current !== null && current !== '') pushHubPref(key, current);
+          }
+          return changed;
+        } catch (error) { hubPrefsRestore = null; return false; }
+      })();
+      return hubPrefsRestore;
+    }
+
     const SIDEBAR_WIDTH_KEY = 'hub.sidebar.width';
     const SIDEBAR_WIDTH_MIN = 264;
     const SIDEBAR_WIDTH_MAX = 420;
@@ -7882,9 +8499,10 @@ function HubWorkspaces(props) {
     }
     function writeSidebarWidthPx(px) {
       try {
-        if (!px) { window.localStorage.removeItem(SIDEBAR_WIDTH_KEY); return 0; }
+        if (!px) { window.localStorage.removeItem(SIDEBAR_WIDTH_KEY); pushHubPref(SIDEBAR_WIDTH_KEY, null); return 0; }
         const next = clampSidebarWidthPx(px);
         window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(next));
+        pushHubPref(SIDEBAR_WIDTH_KEY, next);
         return next;
       } catch (error) { return 0; }
     }
@@ -7943,15 +8561,23 @@ function HubWorkspaces(props) {
     }
     function writeChatWidthPx(px) {
       try {
-        if (!px) { window.localStorage.removeItem(CHAT_WIDTH_KEY); return 0; }
+        if (!px) { window.localStorage.removeItem(CHAT_WIDTH_KEY); pushHubPref(CHAT_WIDTH_KEY, null); return 0; }
         const next = clampChatWidthPx(px);
         window.localStorage.setItem(CHAT_WIDTH_KEY, String(next));
+        pushHubPref(CHAT_WIDTH_KEY, next);
         return next;
       } catch (error) { return 0; }
     }
-    /** 应用聊天区宽度；返回实际写入的元素数（0 = 没找到落点）。 */
-    function applyChatWidthPx(px) {
-      const desired = clampChatWidthPx(px);
+    /** 应用聊天区宽度；返回实际写入的元素数（0 = 没找到落点）。
+     * opts.raw = true：**跳过本地 clamp**，原样写用户存的值。
+     * 启动路径必须用 raw：`clampChatWidthPx` 会按「启动瞬间的列宽 − 176」压上限，
+     * 而启动瞬间窗口/列宽往往还没定稿（1280 默认宽 → 上限约 700），
+     * 于是用户存的 1131 每次开机都被压成 700 左右，表现为「重启后又没记住」。
+     * DSH 自己的 CSS clamp 仍会兜底（设置页写的就是 "DSH clamps it to 640px
+     * and the column minus 176px"），所以这里不该再提前压一遍。 */
+    function applyChatWidthPx(px, opts) {
+      const raw = !!(opts && opts.raw);
+      const desired = raw ? Math.round(Number(px)) || 0 : clampChatWidthPx(px);
       if (!desired) return 0;
       let touched = 0;
       try {
@@ -7963,7 +8589,10 @@ function HubWorkspaces(props) {
         }
       } catch (error) { /* ignore */ }
       try { document.documentElement.style.setProperty('--dsh-chat-user-width', desired + 'px'); } catch (error) { /* ignore */ }
-      try { window.localStorage.setItem('dsh.conversation.contentWidth', String(desired)); } catch (error) { /* ignore */ }
+      // raw 模式：用户存的原值已经是权威值，别把（可能被 DSH 压过的）结果写回存储
+      if (!raw) {
+        try { window.localStorage.setItem('dsh.conversation.contentWidth', String(desired)); } catch (error) { /* ignore */ }
+      }
       try { window.dispatchEvent(new Event('resize')); } catch (error) { /* ignore */ }
       return touched;
     }
@@ -8114,7 +8743,7 @@ function HubWorkspaces(props) {
     }
     function writeSidebarFontScale(pct) {
       const next = clampSidebarFontScale(pct);
-      try { window.localStorage.setItem(SIDEBAR_FONT_KEY, String(next)); } catch (error) { /* ignore */ }
+      try { window.localStorage.setItem(SIDEBAR_FONT_KEY, String(next)); pushHubPref(SIDEBAR_FONT_KEY, next); } catch (error) { /* ignore */ }
       applySidebarFontScale(next);
       return next;
     }
@@ -8257,6 +8886,22 @@ function HubWorkspaces(props) {
         const next = writeSidebarFontScale(pct);
         setFontScale(next);
       };
+      // 2026-12-05：Host 文件回填是异步的，回填后把面板数字同步过来；
+      // 否则 localStorage 被清过的机器面板会一直显示默认值（就是用户看到的「变回默认」）。
+      React.useEffect(() => {
+        let alive = true;
+        restoreHubPrefs().then(() => {
+          if (!alive) return;
+          const sidebar = readSidebarWidthPx();
+          setWidthPx(sidebar || SIDEBAR_WIDTH_DEFAULT);
+          setWidthOn(sidebar > 0);
+          const chat = readChatWidthPx();
+          setChatWidthPx(chat || 920);
+          setChatWidthOn(chat > 0);
+          setFontScale(readSidebarFontScale());
+        });
+        return () => { alive = false; };
+      }, []);
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '4px 0' } },
         h('div', { style: { fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: 'var(--dsw-alias-label-primary)' } }, 'Sidebar'),
         h('div', {
@@ -8923,17 +9568,15 @@ function HubWorkspaces(props) {
         // ②b-0c 聊天区宽度（2026-11-13 用户令）：启动时把 hub.conversation.width 落到
         // --dsh-chat-user-width（DSH 会话区把手用的同一个变量），并按中栏可用宽度夹一次。
         ctx.effect(() => {
-          const desired = readChatWidthPx();
-          if (!desired) return undefined;
-          // 重启后「变回去」的原因：DSH 会话区在挂载后会按自己的偏好写一次内联变量，
-          // 我们只在启动瞬间写一次就会被它盖掉。这里改成**持续校准 30 秒**（每秒一次，
-          // 幂等写入，不装 observer、不改别人的状态），覆盖「组件晚挂载 / 晚写值」的情形。
+          // 2026-12-05：先触发 Host 文件回填（localStorage 被清过时靠它恢复），
+          // 且每 tick 重读 localStorage（不再启动瞬间快照）——回填完成后下一 tick 自动生效。
+          restoreHubPrefs();
           let tries = 0;
-          let lastTouched = -1;
           const tick = () => {
             tries += 1;
-            const touched = applyChatWidthPx(desired);
-            lastTouched = touched;
+            const desired = readChatWidthPx();
+            // raw：启动时按用户存的原值应用，不按启动瞬间的列宽提前压
+            const touched = desired ? applyChatWidthPx(desired, { raw: true }) : 0;
             if (tries >= 30) {
               clearInterval(timer);
               reportBootApply('chat-width', desired, tries, touched);
@@ -8949,7 +9592,9 @@ function HubWorkspaces(props) {
         ctx.effect(() => {
           // ⚠️ 2026-11-13：这里原来是启动时快照 desired，导致「实时通道写 240」被 keeper
           // 按旧值（368）反复改回，表现为「怎么调都不变」。改成每次读当前存储值。
-          if (!readSidebarWidthPx()) return undefined;
+          // 2026-12-05：去掉「启动瞬间没值就直接放弃」的早退——Host 文件回填是异步的，
+          // 早退会让 localStorage 被清过的机器永远应用不上；现在交给 250ms 定时器等回填。
+          restoreHubPrefs();
           let disposed = false;
           let observer = null;
           let writes = [];
@@ -8971,7 +9616,7 @@ function HubWorkspaces(props) {
           const ensure = () => {
             if (disposed || done) return;
             const desired = readSidebarWidthPx();
-            if (!desired) { stop(); return; }
+            if (!desired) return;   // 还没回填：继续等（24s 窗口足够 Host fetch 返回）
             let how = dragSidebarHandleToPx(desired);
             if (!how || how.indexOf('ok:') !== 0) {
               const viaSvc = setSidebarWidthViaLayout(ctx, desired);
@@ -9035,7 +9680,28 @@ function HubWorkspaces(props) {
         // project-room 的字号都乘 --hub-sidebar-font-scale；默认 100% 时不改变任何东西。
         ctx.effect(() => {
           applySidebarFontScale(readSidebarFontScale());
+          restoreHubPrefs().then((changed) => {
+            if (changed) applySidebarFontScale(readSidebarFontScale());
+          });
         }, 'hub-desktop-ui: sidebar font scale');
+
+        // 2026-12-05：客户端插件是 immediately 加载的，可能比 Host 路由先就绪；
+        // 回填失败必须能重试（最多 15 次 × 2s），否则 Host 新增的键永远进不了 localStorage。
+        ctx.effect(() => {
+          let tries = 0;
+          const timer = setInterval(async () => {
+            tries += 1;
+            const changed = await restoreHubPrefs();
+            if (changed) {
+              const sidebar = readSidebarWidthPx();
+              if (sidebar) { try { dragSidebarHandleToPx(sidebar); } catch (error) { /* ensure 兜底 */ } }
+              applyChatWidthPx(readChatWidthPx());
+              applySidebarFontScale(readSidebarFontScale());
+            }
+            if (changed || tries >= 15) clearInterval(timer);
+          }, 2000);
+          return () => clearInterval(timer);
+        }, 'hub-desktop-ui: ui prefs restore retry');
 
         // ②b 侧栏缩放（2026-10-25 用户要求「侧边栏的网页要能缩放」）：
         // 恢复上次缩放；Ctrl/⌘+滚轮在侧栏上 → ±0.1 步进（0.6–2.0）；Ctrl/⌘+0 复位。
@@ -9435,7 +10101,60 @@ function HubWorkspaces(props) {
             const base = String(role || '').split('｜')[0].trim();
             return avatarTable[role] || avatarTable[base] || DEFAULT_AVATARS[role] || DEFAULT_AVATARS[base] || '';
           };
-          const tintOne = (el) => {
+          /**
+ * 把 DOM 里所有项目名元素（侧栏 .hub-proj-name、运行/完成 chip、标题 data-hub-proj）
+ * 的颜色统一成 uniqueHue(项目名) —— 同一个项目名在任何位置都是同一个色相。
+ * 通过注入 <style> + data 属性实现，优先级高于 React 写的 inline style。
+ */
+      var __hueSyncStyleId = 'hub-hue-sync-style';
+      var __hueSyncAttr = 'data-hub-hue';
+      function __cleanProjText(raw) {
+        return String(raw == null ? '' : raw)
+          .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu, '')
+          .replace(/\d+\s*[smhd]/gi, '')
+          .replace(/[\u25CF\u25CB\u2022\u00B7\u2713\u2714\u2605\u2606]/g, '')
+          .trim();
+      }
+      function syncAllProjectHues() {
+        if (typeof document === 'undefined' || !document.body) return;
+        var hues = Object.create(null);
+        var assign = function (el, rawText) {
+          var name = __cleanProjText(rawText);
+          if (!name || name.length < 2 || name.length > 30) return;
+          var hue = projectHue(normalizeSeed(name));
+          var key = String(hue);
+          hues[key] = true;
+          if (el.getAttribute(__hueSyncAttr) !== key) el.setAttribute(__hueSyncAttr, key);
+        };
+        var list = document.querySelectorAll('.hub-proj-name');
+        for (var i = 0; i < list.length; i++) assign(list[i], list[i].textContent);
+        var titled = document.querySelectorAll('[data-hub-proj="1"]');
+        for (var j = 0; j < titled.length; j++) assign(titled[j], titled[j].textContent);
+        var chips = document.querySelectorAll('.hub-run-chip, .hub-done-chip');
+        for (var k = 0; k < chips.length; k++) {
+          var spans = chips[k].querySelectorAll('span');
+          for (var m = 0; m < spans.length; m++) assign(spans[m], spans[m].textContent);
+        }
+        var rules = '';
+        for (var key in hues) {
+          rules += '[' + __hueSyncAttr + '="' + key + '"]{color:hsl(' + key + ' 50% 68%)!important}';
+        }
+        if (!rules) return;
+        var style = document.getElementById(__hueSyncStyleId);
+        if (!style) {
+          style = document.createElement('style');
+          style.id = __hueSyncStyleId;
+          document.head.appendChild(style);
+        }
+        if (style.textContent !== rules) style.textContent = rules;
+      }
+
+      const tintOne = (el) => {
+              // ── 2026-12-04 修「侧栏/chip 项目名与标题不同色」的运行时补丁 ──
+              // 只有本函数所在路径确认加载了新代码（顶部标题已是纯哈希），
+              // 所以把侧栏与运行 chip 的取色也在这里统一纠正一次。
+              // 用 CSS !important 覆盖，React 重渲染写 inline style 也压不住它。
+              
             try {
               // ⚠ 关键（2026-11-02 修「标题前堆出 25 个 🛠️」）：**不能直接用 el.textContent 当基准**。
               // 我们插进去的头像 emoji 也是文本节点，textContent 会把它算进 project →
@@ -9467,8 +10186,47 @@ function HubWorkspaces(props) {
               const rest = text.slice(barAt); // 含「 · 成员」
               const role = rest.replace(/^\s*·\s*/, '').trim();
               const emoji = avatarForRole(role);
-              const hue = uniqueHue(project);
-              const color = `hsl(${hue} 50% 68%)`;
+              // 2026-12-04：顶部标题优先**复制侧栏同名项目的颜色**，保证两处必然一致。
+              // 侧栏走 React 渲染、标题走 MutationObserver 事后上色，两条路径的 seed
+              // 可能不同（目录名 vs 标题前缀），各自算哈希就会分叉。直接抄侧栏最稳。
+              let color = null;
+              try {
+                const want = normalizeSeed(project);
+                // 2026-12-05：侧栏可能渲染在 Shadow DOM 里，document.querySelectorAll
+                // 穿透不到 shadow root。递归收集所有 shadow root 内的 .hub-proj-name，
+                // 否则匹配为空 → 回退到哈希 → 顶部与侧栏分叉。
+                const collectProjNames = (root, out, depth) => {
+                  if (!root || depth > 8) return out;
+                  try {
+                    if (root.querySelectorAll) {
+                      root.querySelectorAll('.hub-proj-name').forEach((e) => out.push(e));
+                    }
+                  } catch (error) { /* 受限 root 跳过 */ }
+                  try {
+                    const all = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                    for (const el of all) {
+                      if (el.shadowRoot) collectProjNames(el.shadowRoot, out, depth + 1);
+                    }
+                  } catch (error) { /* 同上 */ }
+                  return out;
+                };
+                const names = collectProjNames(document, [], 0);
+                for (const node of names) {
+                  // 侧栏项目名会被 CSS/JS 截断成「B细胞清除课...」，直接全等匹配不上，
+                  // 所以先剥掉省略号，再按前缀双向比对。
+                  const got = normalizeSeed(node.textContent)
+                    .replace(/[.\u2026]+$/, '');
+                  if (!got) continue;
+                  const matched = got === want || want.indexOf(got) === 0 || got.indexOf(want) === 0;
+                  if (!matched) continue;
+                  const picked = node.style.color || getComputedStyle(node).color;
+                  if (picked) { color = picked; break; }
+                }
+              } catch (error) { /* 取不到就回退到哈希 */ }
+              if (!color) {
+                const hue = uniqueHue(project);
+                color = `hsl(${hue} 50% 68%)`;
+              }
               // 幂等：结构已是我们生成的样子（[avatar][proj][「 · 角色」文本]）→ 只刷新色相/头像
               const kids = el.childNodes;
               const projSpan = (kids[0] && kids[0].nodeType === 1 && kids[0].dataset && kids[0].dataset.hubProj === '1')
@@ -10287,6 +11045,10 @@ ctx.effect(() => {
         // 2026-10-28「order.json 停在两天前」、2026-11-09 起又冻结到 11-11）。
         // 本组件渲染 null，不占视觉位置；与 HubRoomPage / NewProjectDialog 按 id 共存。
         mount('shell.overlay', { id: 'hub-order-mirror', order: 200 }, OrderMirrorHeartbeat);
+        // 侧栏 chip 的「本轮在做什么」预览探针（2026-11-23）：渲染 null，只负责补 tooltip 数据。
+        mount('shell.overlay', { id: 'hub-turn-preview', order: 201 }, TurnPreviewProbe);
+        // 对话区顶部悬浮条（2026-11-23 用户令）：贴着聊天列上沿显示「本轮 / 最近回复」。
+        mount('shell.overlay', { id: 'hub-turn-bar', order: 202 }, TurnPreviewBar);
         // 实时速率：跟在「Deep diving for Ns ···」那一行后面（同排小字，不另起一行）
         mount('conversation.input.dock', { id: 'hub-live-rate', order: 50 }, LiveRateHint);
         // ctx.effect(() => {
@@ -10306,6 +11068,7 @@ ctx.effect(() => {
     };
   },
 });
+
 
 
 

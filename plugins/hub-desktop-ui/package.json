@@ -1,6 +1,6 @@
 {
   "name": "dsh-hub-desktop-ui",
-  "version": "0.2.25",
+  "version": "0.2.31",
   "description": "Compact DSH front-end: sidebar status card, project and task-line integration, in-session group chat room, and a guided new-project dialog. Follows the DSH theme as-is.",
   "type": "module",
   "main": "lib/index.js",

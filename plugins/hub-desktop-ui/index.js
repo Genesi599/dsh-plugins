@@ -2734,6 +2734,47 @@ export function apply(ctx, config = {}) {
       },
     }), 'hub-desktop-ui:/hub/client-error');
 
+    // GET/POST /hub/ui-prefs：界面偏好的**文件级**持久化（2026-12-05 用户报「重启后宽度回默认」）。
+    // 背景：Sidebar width / Chat width / Sidebar font size 原先只写 `dsh-app://app` 的 localStorage，
+    // 而那一份库（%APPDATA%\@deepseek-ai\dsh-desktop\Local Storage\leveldb）在 12-05 11:30 被整库重建
+    // （leveldb LOG 原文："Creating DB ... since it was missing"）→ 页面读不到值就回默认。
+    // 这里在 ~/.dsh/hub-ui-prefs.json 再存一份，客户端启动时回填 localStorage（localStorage 仍是实时层）。
+    hub.effect(() => server.register({
+      kind: 'exact',
+      path: '/hub/ui-prefs',
+      handler: async (req, res) => {
+        const send = (body) => {
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+          res.end(JSON.stringify(body));
+        };
+        const file = join(homedir(), '.dsh', 'hub-ui-prefs.json');
+        const PREF_KEYS = ['hub.sidebar.width', 'hub.conversation.width', 'hub.sidebar.fontScale', 'dsh.conversation.contentWidth'];
+        try {
+          let data = {};
+          try { data = JSON.parse(readFileSync(file, 'utf8')) || {}; } catch { /* 还没有文件 = 空 */ }
+          if (req.method === 'POST') {
+            const chunks = [];
+            for await (const chunk of req) chunks.push(chunk);
+            const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+            const incoming = body && typeof body.prefs === 'object' && body.prefs ? body.prefs : {};
+            const merged = { ...data, ...incoming };
+            const clean = { updatedAt: Date.now() };
+            for (const key of PREF_KEYS) {
+              const value = merged[key];
+              if (value === null || value === undefined || value === '') continue;   // null/空 = 删掉该键
+              clean[key] = String(value).slice(0, 32);
+            }
+            mkdirSync(dirname(file), { recursive: true });
+            writeFileSync(file, `${JSON.stringify(clean, null, 2)}\n`, 'utf8');
+            return send({ ok: true, file, prefs: clean });
+          }
+          return send({ ok: true, file, prefs: data });
+        } catch (error) {
+          return send({ ok: false, file, prefs: {}, error: String((error && error.message) || error) });
+        }
+      },
+    }), 'hub-desktop-ui:/hub/ui-prefs');
+
     // POST /hub/restart-recording：**重启前录屏分片实时落盘**（2026-11-06 用户要求
     // 「重启按钮重启的时候需要录一段屏，因为老是有一闪而过的报错，我抓不住」）。
     // 流程：点重启 → getDisplayMedia 录当前标签页 → MediaRecorder 每 ~1s 产一片

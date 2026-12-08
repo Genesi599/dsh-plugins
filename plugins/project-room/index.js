@@ -444,6 +444,51 @@ export function apply(ctx, config = {}) {
      * `no such session`（实测 25/25 全失败）。这类幽灵条目无法归档，只能不显示。
      * 这里直接读 `~/.dsh/sessions/<工作区>/<uuid>/` 目录，返回真实存在的 uuid 集合。
      */
+    /**
+     * 6a. 「永久隐藏」名单的文件级持久化（2026-12-08）。
+     *
+     * 背景：`/project-room/alive` 只看目录存在（211 个），而 workspace.json 的
+     * `sessionIds` 白名单只认 17 个 —— 磁盘上 196 个会话是 registry 不认识的孤儿，
+     * 对它们调 `archiveSession` 必报 `live sessions and session persistence hold
+     * no such session`（实测 31/31 全失败）。归档这条路对孤儿走不通，只能靠渲染层
+     * 隐藏；而隐藏原先只存 localStorage，12-05 那次 leveldb 整库重建就丢过一次。
+     *
+     * 这里在 Host 侧再存一份 `~/.dsh/project-room-hidden.json`：
+     *   GET  → 返回 { ok, ids: [...] }
+     *   POST → body { sessionIds: [...] } 合并写入（只增不减；清空走 DELETE）
+     *   DELETE → 清空（「恢复全部隐藏」用）
+     */
+    const hiddenFile = () => join(homedir(), '.dsh', 'project-room-hidden.json');
+    const readHidden = () => {
+      try {
+        const j = JSON.parse(readFileSync(hiddenFile(), 'utf8'));
+        return Array.isArray(j && j.ids) ? j.ids.map(String) : [];
+      } catch { return []; }
+    };
+    route('/project-room/hidden', async (req, res) => {
+      try {
+        if (req.method === 'GET') {
+          const ids = readHidden();
+          json(res, 200, { ok: true, ids, file: hiddenFile() });
+          return;
+        }
+        if (req.method === 'DELETE') {
+          try { rmSync(hiddenFile(), { force: true }); } catch { /* ignore */ }
+          json(res, 200, { ok: true, ids: [] });
+          return;
+        }
+        if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'GET/POST/DELETE only' }); return; }
+        const payload = await readBody(req);
+        const incoming = Array.isArray(payload?.sessionIds) ? payload.sessionIds.map(String) : [];
+        const merged = [...new Set([...readHidden(), ...incoming])];
+        mkdirSync(join(homedir(), '.dsh'), { recursive: true });
+        writeFileAtomic(hiddenFile(), JSON.stringify({ updatedAt: Date.now(), ids: merged }, null, 2));
+        json(res, 200, { ok: true, added: merged.length - readHidden().length, total: merged.length });
+      } catch (error) {
+        json(res, 200, { ok: false, error: String(error && error.message) });
+      }
+    });
+
     route('/project-room/alive', async (req, res) => {
       if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'GET only' }); return; }
       const ids = diskSessionIds();

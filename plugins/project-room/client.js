@@ -303,42 +303,42 @@ window.__ModuleLoader__.load({
   flex: 1; min-width: 0; height: 22px; box-sizing: border-box; padding: 0 6px;
   border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
-  font-size: calc(11px + var(--dsh-content-font-delta, 0px)); outline: none;
+  font-size: calc((11px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); outline: none;
 }
 .pr-head { display: flex; align-items: center; gap: 6px; padding: 2px 6px 4px; flex: 0 0 auto; }
-.pr-head-title { font-size: calc(11.5px + var(--dsh-content-font-delta, 0px)); letter-spacing: 0.04em; font-weight: 600; color: var(--dsw-alias-label-secondary); }
-.pr-head-count { font-size: calc(10px + var(--dsh-content-font-delta, 0px)); color: var(--dsw-alias-label-secondary); opacity: .75; margin-left: auto; }
+.pr-head-title { font-size: calc((11.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); letter-spacing: 0.04em; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.pr-head-count { font-size: calc((10px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); color: var(--dsw-alias-label-secondary); opacity: .75; margin-left: auto; }
 /* 「未分组」那一行：折叠按钮 + 清理按钮 */
 .pr-loose-row { display: flex; gap: 4px; align-items: center; padding: 0 6px 6px; flex: 0 0 auto; }
 .pr-loose-toggle {
   padding: 1px 6px;
   border: 1px solid var(--dsw-alias-border-l1); border-radius: 6px;
   background: transparent; color: var(--dsw-alias-label-secondary);
-  font-size: calc(10px + var(--dsh-content-font-delta, 0px)); line-height: 1.6; cursor: pointer; flex: 0 0 auto;
+  font-size: calc((10px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1.6; cursor: pointer; flex: 0 0 auto;
 }
 .pr-loose-toggle:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 .pr-chip-badge {
   flex: 0 0 auto; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary);
-  font-size: calc(9px + var(--dsh-content-font-delta, 0px)); line-height: 1; font-variant-numeric: tabular-nums;
+  font-size: calc((9px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1; font-variant-numeric: tabular-nums;
 }
-.pr-chip-elapsed { flex: 0 0 auto; font-size: calc(9px + var(--dsh-content-font-delta, 0px)); line-height: 1; font-variant-numeric: tabular-nums; color: var(--dsw-alias-state-success-primary); }
+.pr-chip-elapsed { flex: 0 0 auto; font-size: calc((9px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1; font-variant-numeric: tabular-nums; color: var(--dsw-alias-state-success-primary); }
 /* 分身子行：树状（├ / └ 竖线缩进） */
 .pr-chip-clones { display: flex; flex-direction: column; gap: 1px; margin-top: 1px; padding-left: 0; }
 .pr-clone-row {
   display: flex; align-items: center; gap: 3px;
-  font-size: calc(9.5px + var(--dsh-content-font-delta, 0px)); line-height: 1.5; color: var(--dsw-alias-label-secondary);
+  font-size: calc((9.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1.5; color: var(--dsw-alias-label-secondary);
   cursor: pointer; border-radius: 3px; padding: 0;
 }
 .pr-clone-row:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(255,255,255,0.06)); color: var(--dsw-alias-label-primary); }
-.pr-tree-rail { flex: 0 0 auto; width: 7px; color: var(--dsw-alias-border-l2, #4a4a4a); font-size: calc(9px + var(--dsh-content-font-delta, 0px)); line-height: 1.5; }
+.pr-tree-rail { flex: 0 0 auto; width: 7px; color: var(--dsw-alias-border-l2, #4a4a4a); font-size: calc((9px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1.5; }
 .pr-clone-dot { flex: 0 0 auto; width: 5px; height: 5px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1px var(--dsw-alias-label-secondary); }
 .pr-clone-dot.on { background: var(--dsw-alias-state-success-primary, #4ade80); box-shadow: none; }
 /* 同理：分身子行名不再 ellipsis，长任务名完整显示（行高会自动撑开）。 */
 .pr-clone-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .pr-clone-elapsed {
-  flex: 0 0 auto; margin-left: 3px; font-size: calc(9px + var(--dsh-content-font-delta, 0px)); line-height: 1;
+  flex: 0 0 auto; margin-left: 3px; font-size: calc((9px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-state-success-primary);
 }
@@ -347,31 +347,31 @@ window.__ModuleLoader__.load({
   position: fixed; z-index: 1000; min-width: 168px; padding: 4px;
   border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-2); box-shadow: 0 12px 32px rgba(0,0,0,.45);
-  font-size: calc(12px + var(--dsh-content-font-delta, 0px));
+  font-size: calc((12px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1));
 }
 .pr-menu-item {
   display: block; width: 100%; text-align: left; padding: 5px 8px; border: none; border-radius: 5px;
-  background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: calc(12px + var(--dsh-content-font-delta, 0px)); cursor: pointer;
+  background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: calc((12px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); cursor: pointer;
 }
 .pr-menu-item:hover { background: var(--dsw-alias-bg-layer-1); }
-.pr-menu-msg { padding: 4px 8px; font-size: calc(10.5px + var(--dsh-content-font-delta, 0px)); color: var(--dsw-alias-label-secondary); }
+.pr-menu-msg { padding: 4px 8px; font-size: calc((10.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); color: var(--dsw-alias-label-secondary); }
 .pr-modal { position: fixed; inset: 0; z-index: 1001; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.45); }
 .pr-modal-box { width: min(420px, 88vw); padding: 14px; border-radius: 10px; background-color: #141a1b; background-image: linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base)); border: 1px solid var(--dsw-alias-border-l2); box-shadow: 0 18px 48px rgba(0,0,0,.5); }
-.pr-modal-title { font-size: calc(13px + var(--dsh-content-font-delta, 0px)); font-weight: 600; margin-bottom: 8px; }
-.pr-modal-input { width: 100%; box-sizing: border-box; height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: calc(12.5px + var(--dsh-content-font-delta, 0px)); outline: none; }
+.pr-modal-title { font-size: calc((13px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-weight: 600; margin-bottom: 8px; }
+.pr-modal-input { width: 100%; box-sizing: border-box; height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: calc((12.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); outline: none; }
 .pr-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 /* 头部「+ 新项目」按钮 */
 .pr-new-btn {
   flex: 0 0 auto; height: 18px; padding: 0 6px; border-radius: 5px;
   border: 1px solid var(--dsw-alias-border-l1); background: transparent;
-  color: var(--dsw-alias-label-secondary); font-size: calc(10px + var(--dsh-content-font-delta, 0px)); line-height: 1; cursor: pointer;
+  color: var(--dsw-alias-label-secondary); font-size: calc((10px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1; cursor: pointer;
 }
 .pr-new-btn:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 /* 房间关闭按钮：显式带文字，避免全屏遮罩下只剩一个小图标找不着 */
 .pr-close-btn {
   flex: 0 0 auto; height: 22px; padding: 0 10px; border-radius: 6px;
   border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-primary); font-size: calc(11.5px + var(--dsh-content-font-delta, 0px)); line-height: 1; cursor: pointer;
+  color: var(--dsw-alias-label-primary); font-size: calc((11.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1; cursor: pointer;
 }
 .pr-close-btn:hover { border-color: var(--dsw-alias-brand-primary); }
 /* 一页三段布局 */
@@ -396,11 +396,11 @@ window.__ModuleLoader__.load({
 .pr-section { margin-bottom: 16px; }
 .pr-section:last-child { margin-bottom: 4px; }
 .pr-section-title {
-  font-size: calc(11px + var(--dsh-content-font-delta, 0px)); font-weight: 700; letter-spacing: .06em;
+  font-size: calc((11px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-weight: 700; letter-spacing: .06em;
   color: var(--dsw-alias-label-secondary); text-transform: uppercase;
   margin-bottom: 6px;
 }
-.pr-loose-msg { font-size: calc(10px + var(--dsh-content-font-delta, 0px)); color: var(--dsw-alias-label-secondary); padding: 0 6px 6px; line-height: 1.5; flex: 0 0 auto; }
+.pr-loose-msg { font-size: calc((10px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); color: var(--dsw-alias-label-secondary); padding: 0 6px 6px; line-height: 1.5; flex: 0 0 auto; }
 
 /* 运行中快捷栏（对齐 AI-Agent-Hub）：两段竖排 —— 上「运行中」、下「完成未读」 */
 .pr-runbar { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px 6px; flex: 0 0 auto; min-width: 0; }
@@ -413,7 +413,7 @@ window.__ModuleLoader__.load({
 }
 .pr-runbar-sec-title {
   display: flex; align-items: center; gap: 4px; min-width: 0;
-  padding: 0 2px; font-size: calc(9px + var(--dsh-content-font-delta, 0px)); line-height: 1.4;
+  padding: 0 2px; font-size: calc((9px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1.4;
   color: var(--dsw-alias-label-secondary); letter-spacing: .03em;
 }
 .pr-runbar-sec[data-kind="done"] .pr-runbar-sec-title { color: #d97757; }
@@ -425,7 +425,7 @@ window.__ModuleLoader__.load({
   width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto;
   display: inline-flex; align-items: center; justify-content: center;
   background: #d97757; color: #fff;
-  font-size: calc(8px + var(--dsh-content-font-delta, 0px)); font-weight: 700; line-height: 1;
+  font-size: calc((8px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-weight: 700; line-height: 1;
 }
 .pr-runbar-sec-label { flex: 0 0 auto; white-space: nowrap; }
 .pr-runbar-sec-count {
@@ -436,12 +436,12 @@ window.__ModuleLoader__.load({
    子行样式与侧栏芯片的 pr-clone-row / pr-tree-rail 完全一致。 */
 .pr-run-wrap { display: inline-flex; flex-direction: column; gap: 1px; align-items: flex-start; }
 .pr-run-clones { display: flex; flex-direction: column; gap: 1px; padding-left: 6px; margin: 0 0 1px; }
-.pr-run-clones .pr-clone-row { font-size: calc(9px + var(--dsh-content-font-delta, 0px)); line-height: 1.4; }
+.pr-run-clones .pr-clone-row { font-size: calc((9px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1.4; }
 .pr-readall {
   /* 2026-11-11：一键已读搬进「完成未读」区的小标题里，靠右对齐 */
   flex: 0 0 auto; margin: 0 0 0 auto; padding: 1px 6px; border-radius: 8px;
   border: 1px solid var(--dsw-alias-border-l1); background: transparent;
-  color: #d97757; font-size: calc(9.5px + var(--dsh-content-font-delta, 0px)); line-height: 1.4;
+  color: #d97757; font-size: calc((9.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1.4;
   white-space: nowrap; cursor: pointer;
 }
 .pr-readall:hover { background: var(--dsw-alias-bg-layer-2); }
@@ -451,7 +451,7 @@ window.__ModuleLoader__.load({
   min-height: 20px; padding: 2px 7px 2px 3px; border-radius: 11px;
   border: 1px solid transparent; background: transparent;
   color: var(--dsw-alias-label-secondary);
-  font: inherit; font-size: calc(11.5px + var(--dsh-content-font-delta, 0px)); line-height: 1.2; white-space: nowrap; cursor: pointer;
+  font: inherit; font-size: calc((11.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1.2; white-space: nowrap; cursor: pointer;
 }
 .pr-run-pill:hover { background: var(--dsw-alias-bg-layer-1); }
 .pr-run-pill[data-active="1"] {
@@ -462,41 +462,45 @@ window.__ModuleLoader__.load({
 .pr-run-avatar { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; line-height: 1; }
 .pr-run-project { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; min-width: 0; }
 .pr-run-project-dot { width: 6px; height: 6px; border-radius: 2px; flex: 0 0 auto; }
-.pr-run-project-name { font-size: calc(9px + var(--dsh-content-font-delta, 0px)); line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pr-run-project-name { font-size: calc((9px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 2026-11-09 用户令「标题要显示全」：快捷栏 pill 名字原来 nowrap+ellipsis 会被吃掉，改为可换行。 */
 .pr-run-name { min-width: 0; flex: 0 1 auto; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .pr-run-badge {
   flex: 0 0 auto; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary);
-  font-size: calc(9px + var(--dsh-content-font-delta, 0px)); line-height: 1; font-variant-numeric: tabular-nums;
+  font-size: calc((9px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1; font-variant-numeric: tabular-nums;
 }
-.pr-run-done { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; font-size: calc(9px + var(--dsh-content-font-delta, 0px)); line-height: 1; color: var(--dsw-alias-brand-primary); }
+.pr-run-done { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; font-size: calc((9px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1; color: var(--dsw-alias-brand-primary); }
 .pr-run-check {
   width: 10px; height: 10px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
-  background: #d97757; color: #fff; font-size: calc(8px + var(--dsh-content-font-delta, 0px)); font-weight: 700; line-height: 1;
+  background: #d97757; color: #fff; font-size: calc((8px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-weight: 700; line-height: 1;
 }
-.pr-run-elapsed { flex: 0 0 auto; font-size: calc(9px + var(--dsh-content-font-delta, 0px)); line-height: 1; font-variant-numeric: tabular-nums; color: var(--dsw-alias-state-success-primary); }
+.pr-run-elapsed { flex: 0 0 auto; font-size: calc((9px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1; font-variant-numeric: tabular-nums; color: var(--dsw-alias-state-success-primary); }
 
 /* 项目行：22px 紧凑行高 + 顶部细线，读起来像「项目」而不是一行会话 */
 .pr-proj {
   display: flex; align-items: center; gap: 6px;
   height: 22px; min-height: 22px; padding: 0 6px;
   margin-top: 6px; border-radius: 6px;
-  font-size: calc(12px + var(--dsh-content-font-delta, 0px)); font-weight: 600;
+  font-size: calc((12px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-weight: 600;
   box-shadow: inset 0 1px 0 var(--dsw-alias-border-l1);
   cursor: pointer; overflow: hidden;
 }
 .pr-proj:first-of-type { margin-top: 0; }
 .pr-proj:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(255, 255, 255, 0.06)); }
 .pr-dot { width: 6px; height: 6px; border-radius: 2px; flex: 0 0 auto; }
-.pr-proj-name { flex: 0 1 auto; max-width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pr-spacer { flex: 1 1 auto; min-width: 4px; }
-.pr-meta { font-size: calc(10px + var(--dsh-content-font-delta, 0px)); font-weight: 500; color: var(--dsw-alias-label-secondary); flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+/* 2026-11-13 用户报「项目名称都不显示了」：原来名字是 flex: 0 1 auto + min-width: 0，
+   而右侧「今日运行 / 相对时间」是不可压缩的 flex: 0 0 auto ——
+   侧栏变窄或字号调大时，项目名被压成 0 宽、只剩时长，看起来就是「名字没了」。
+   改成名字 flex: 1 1 auto + min-width: 3em（保底可见），meta 改为可压缩让位。 */
+.pr-proj-name { flex: 1 1 auto; max-width: 100%; min-width: 3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-spacer { flex: 0 1 auto; min-width: 2px; }
+.pr-meta { font-size: calc((10px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-weight: 500; color: var(--dsw-alias-label-secondary); flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .pr-icon-btn {
   width: 18px; height: 18px; flex: 0 0 auto; border: none; padding: 0; border-radius: 5px;
   background: transparent; color: var(--dsw-alias-label-secondary);
-  cursor: pointer; font-size: calc(10px + var(--dsh-content-font-delta, 0px)); line-height: 1;
+  cursor: pointer; font-size: calc((10px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1;
 }
 .pr-icon-btn:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 /* 图钉：默认隐藏，悬停显形；已置顶常显 */
@@ -519,7 +523,7 @@ window.__ModuleLoader__.load({
   padding: 0; border-radius: 11px;
   border: 1px solid transparent; background: transparent;
   color: var(--dsw-alias-label-secondary);
-  font: inherit; font-size: calc(11.5px + var(--dsh-content-font-delta, 0px)); line-height: 1.2;
+  font: inherit; font-size: calc((11.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1.2;
   cursor: pointer; box-sizing: border-box; overflow-wrap: anywhere;
 }
 /* 本体那一行（头像 + 名字 + badge + 圆点 + 时长）：单独成盒，选中背景只作用在它上面 */
@@ -579,25 +583,25 @@ window.__ModuleLoader__.load({
   100% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 transparent; }
 }
 .pr-running-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: var(--dsw-alias-state-success-primary); animation: pr-pulse 1.4s ease-in-out infinite; }
-.pr-empty { padding: 10px 8px; font-size: calc(11px + var(--dsh-content-font-delta, 0px)); color: var(--dsw-alias-label-secondary); text-align: center; }
+.pr-empty { padding: 10px 8px; font-size: calc((11px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); color: var(--dsw-alias-label-secondary); text-align: center; }
 
 /* 房间浮层 */
 .pr-overlay { position: fixed; z-index: 900; display: flex; flex-direction: column; background: var(--dsw-alias-bg-base); border-left: 1px solid var(--dsw-alias-border-l1); }
 .pr-panel { width: 100%; height: 100%; display: flex; flex-direction: column; background: var(--dsw-alias-bg-base); }
 .pr-panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
-.pr-panel-title { font-size: calc(13px + var(--dsh-content-font-delta, 0px)); font-weight: 700; }/* 2026-11-10 用户令「群聊页字体太大」：14px→13px，与分区标题/正文一起收一档 */
+.pr-panel-title { font-size: calc((13px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-weight: 700; }/* 2026-11-10 用户令「群聊页字体太大」：14px→13px，与分区标题/正文一起收一档 */
 .pr-tabs { display: flex; gap: 2px; margin-left: 10px; }
-.pr-tab { padding: 3px 10px; border-radius: 6px; border: none; background: transparent; color: var(--dsw-alias-label-secondary); font-size: calc(12px + var(--dsh-content-font-delta, 0px)); cursor: pointer; }
+.pr-tab { padding: 3px 10px; border-radius: 6px; border: none; background: transparent; color: var(--dsw-alias-label-secondary); font-size: calc((12px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); cursor: pointer; }
 .pr-tab.on { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-weight: 600; }
 .pr-panel-body { flex: 1; min-height: 0; overflow: hidden; padding: 12px 14px; display: flex; flex-direction: column; }
 .pr-panel-foot { border-top: 1px solid var(--dsw-alias-border-l1); padding: 8px 14px; display: flex; gap: 8px; align-items: flex-end; }
-.pr-textarea { flex: 1; min-height: 34px; max-height: 120px; resize: vertical; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: calc(12px + var(--dsh-content-font-delta, 0px)); font-family: inherit; outline: none; }
-.pr-btn { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-size: calc(12px + var(--dsh-content-font-delta, 0px)); cursor: pointer; white-space: nowrap; }
+.pr-textarea { flex: 1; min-height: 34px; max-height: 120px; resize: vertical; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: calc((12px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-family: inherit; outline: none; }
+.pr-btn { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-size: calc((12px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); cursor: pointer; white-space: nowrap; }
 .pr-btn:hover { border-color: var(--dsw-alias-brand-primary); }
 .pr-btn.primary { background: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary); color: #08111a; font-weight: 600; }
 .pr-btn:disabled { opacity: .5; cursor: default; }
-.pr-board { width: 100%; min-height: 200px; resize: vertical; padding: 10px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: calc(12.5px + var(--dsh-content-font-delta, 0px)); line-height: 1.6; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; outline: none; }
-.pr-todo { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--dsw-alias-border-l1); font-size: calc(12.5px + var(--dsh-content-font-delta, 0px)); }
+.pr-board { width: 100%; min-height: 200px; resize: vertical; padding: 10px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: calc((12.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1.6; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; outline: none; }
+.pr-todo { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--dsw-alias-border-l1); font-size: calc((12.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); }
 .pr-todo input[type=checkbox] { flex: 0 0 auto; }
 .pr-todo-text { flex: 1; min-width: 0; }
 .pr-todo.done .pr-todo-text { text-decoration: line-through; opacity: .55; }
@@ -619,7 +623,7 @@ window.__ModuleLoader__.load({
   display: flex; align-items: flex-start; gap: 5px; padding: 5px 8px;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-2);
-  font-size: calc(11.5px + var(--dsh-content-font-delta, 0px)); font-weight: 600;/* 2026-11-09 用户令：lane 标题完整显示 */
+  font-size: calc((11.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-weight: 600;/* 2026-11-09 用户令：lane 标题完整显示 */
 }
 /* ⚠️ 2026-11-10 补回上面这条规则的收尾花括号：58ca983 改 lane 标题换行时把块尾的 } 弄丢了，
    浏览器（Chrome 120+ 支持 CSS 嵌套）会把 .pr-lane-name 之后的**全部规则**当成
@@ -629,7 +633,7 @@ window.__ModuleLoader__.load({
 .pr-lane-archive {
   margin-left: auto; flex: 0 0 auto; height: 18px; padding: 0 6px; border-radius: 5px;
   border: 1px solid transparent; background: transparent;
-  color: var(--dsw-alias-label-secondary); font-size: calc(10px + var(--dsh-content-font-delta, 0px)); line-height: 1; cursor: pointer;
+  color: var(--dsw-alias-label-secondary); font-size: calc((10px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1; cursor: pointer;
 }
 .pr-lane-archive:hover {
   border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1);
@@ -637,13 +641,13 @@ window.__ModuleLoader__.load({
 }
 .pr-lane-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
 .pr-lane-sub {
-  padding: 0 8px 4px; font-size: calc(9.5px + var(--dsh-content-font-delta, 0px)); color: var(--dsw-alias-label-secondary);
+  padding: 0 8px 4px; font-size: calc((9.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); color: var(--dsw-alias-label-secondary);
   border-bottom: 1px solid var(--dsw-alias-border-l1);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pr-lane-body { flex: 1; min-height: 90px; max-height: 210px; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 5px; }
 .pr-lane-msg {
-  font-size: calc(11px + var(--dsh-content-font-delta, 0px)); line-height: 1.4; color: var(--dsw-alias-label-primary);
+  font-size: calc((11px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1.4; color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-base); border-radius: 6px; padding: 4px 6px;
   display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
   white-space: pre-wrap; word-break: break-word;
@@ -656,25 +660,25 @@ window.__ModuleLoader__.load({
 /* 看板：渲染视图（纵向滚动）+ 编辑切换 */
 .pr-board-section { display: flex; flex-direction: column; min-height: 0; }
 .pr-section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.pr-board-toggle { height: 22px; padding: 0 9px; font-size: calc(11px + var(--dsh-content-font-delta, 0px)); }
+.pr-board-toggle { height: 22px; padding: 0 9px; font-size: calc((11px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); }
 .pr-board-count {
-  margin-left: auto; font-size: calc(10px + var(--dsh-content-font-delta, 0px)); color: var(--dsw-alias-label-secondary);
+  margin-left: auto; font-size: calc((10px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); color: var(--dsw-alias-label-secondary);
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .pr-md-view {
   flex: 1; min-height: 120px; max-height: 42vh; overflow-y: auto;
   padding: 8px 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-1); font-size: calc(12px + var(--dsh-content-font-delta, 0px)); line-height: 1.55;
+  background: var(--dsw-alias-bg-layer-1); font-size: calc((12px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); line-height: 1.55;
   word-break: break-word;
 }
-.pr-md-h { margin: 6px 0 4px; font-size: calc(12.5px + var(--dsh-content-font-delta, 0px)); font-weight: 700; color: var(--dsw-alias-label-primary); }
+.pr-md-h { margin: 6px 0 4px; font-size: calc((12.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-weight: 700; color: var(--dsw-alias-label-primary); }
 .pr-md-h:first-child { margin-top: 0; }
 .pr-md-p { margin: 2px 0; color: var(--dsw-alias-label-primary); white-space: pre-wrap; }
 .pr-md-ul { margin: 3px 0; padding-left: 16px; }
 .pr-md-ul li { margin: 1px 0; }
 .pr-md-code {
   padding: 0 4px; border-radius: 4px; background: var(--dsw-alias-bg-layer-2);
-  font-size: calc(11px + var(--dsh-content-font-delta, 0px)); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: calc((11px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .pr-board-edit { min-height: 200px; max-height: 42vh; }
 .pr-board-actions { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
@@ -700,10 +704,10 @@ window.__ModuleLoader__.load({
   overflow-wrap: anywhere;
   text-overflow: clip;
 }
-.pr-hint { font-size: calc(11px + var(--dsh-content-font-delta, 0px)); color: var(--dsw-alias-label-secondary); padding: 6px 0; }
-.pr-err { font-size: calc(11.5px + var(--dsh-content-font-delta, 0px)); color: #f87171; padding: 4px 0; }
+.pr-hint { font-size: calc((11px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); color: var(--dsw-alias-label-secondary); padding: 6px 0; }
+.pr-err { font-size: calc((11.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); color: #f87171; padding: 4px 0; }
 .pr-send-row { display: flex; gap: 6px; align-items: center; width: 100%; }
-.pr-select { max-width: 200px; height: 30px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: calc(12px + var(--dsh-content-font-delta, 0px)); }
+.pr-select { max-width: 200px; height: 30px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: calc((12px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); }
 `;
 
     function ensureStyle() {
@@ -893,9 +897,43 @@ function summarizeMessage(raw) {
           return new Set(Array.isArray(arr) ? arr.map(bareId) : []);
         } catch (error) { return new Set(); }
       });
+      // 启动时把 Host 文件里的永久隐藏名单并进内存集合（localStorage 可能是空的）。
+      React.useEffect(() => {
+        let cancelled = false;
+        (async () => {
+          try {
+            const res = await fetch(`${API}/hidden`, { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            const ids = Array.isArray(data && data.ids) ? data.ids : [];
+            if (cancelled || !ids.length) return;
+            setHiddenIds((prev) => {
+              const next = new Set(prev);
+              let added = false;
+              for (const raw of ids) {
+                const b = bareId(raw);
+                if (b && !next.has(b)) { next.add(b); added = true; }
+              }
+              if (!added) return prev;
+              try { window.localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next])); } catch (error) { /* ignore */ }
+              return next;
+            });
+          } catch (error) { /* Host 未起就下次再说 */ }
+        })();
+        return () => { cancelled = true; };
+      }, []);
+
       const hideSession = React.useCallback((id) => {
         const bare = bareId(id);
         if (!bare) return;
+        // 2026-12-08：同步推一份到 Host 文件。localStorage 在 12-05 那次 leveldb
+        // 整库重建时丢过一次，只靠它存「永久隐藏」不可靠。
+        try {
+          fetch(`${API}/hidden`, {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionIds: [bare] }),
+          }).catch(() => {});
+        } catch (error) { /* Host 不在也不影响本次隐藏 */ }
         setHiddenIds((prev) => {
           if (prev.has(bare)) return prev;
           const next = new Set(prev);
@@ -943,7 +981,88 @@ function summarizeMessage(raw) {
       }, []);
 
       const byId = (sessions && sessions.byId) || {};
-      const archived = new Set((workspaces && workspaces.archivedSessionIds) || []);
+      // 2026-12-08 修「清理了还在」：`workspace.json` 的 `archivedSessionIds` 存的是
+      // **带前缀**的 `session-<uuid>`（实测 734 条全部带前缀），而 byId 的 key 可能是裸
+      // uuid；原实现 `archived.has(String(id))` 直接拿原始值比对，两边格式一不一致就
+      // 永远匹配不上 → 已归档的会话照样渲染。实测磁盘上 211 个会话里有 100 个已在
+      // archived 里却仍在侧栏显示，就是这个原因。
+      // 这里统一剥成 bare（小写、无前缀），过滤处也一律走 bareId()。
+      const archived = new Set(
+        ((workspaces && workspaces.archivedSessionIds) || [])
+          .map((v) => bareId(v))
+          .filter(Boolean)
+      );
+
+      // ── 等待用户回答（2026-12-05 用户令）──────────────────────────────────
+      // 场景：agent 调 `ask_user_question` 后停在等输入，DSH 仍报 running=true →
+      // 侧栏/快捷栏一直显示「运行中」+ 秒数，用户以为还在跑。
+      // 判据：拉该会话最后 30 条事件，最后一条 `tool/call` 是 ask_user_question
+      // 且没有对应 `tool/result` → 判为「等你回答」。
+      // 效果：这类会话从 running 阵营挪到「完成未读」（下面的 runningNow 不再包含它，
+      // 于是 L1064 的 running→false 逻辑自然把它记进 unread），芯片显示「等你回答」。
+      const [awaitingIds, setAwaitingIds] = React.useState(() => new Set());
+      const awaitByIdRef = React.useRef(byId);
+      awaitByIdRef.current = byId;
+      React.useEffect(() => {
+        let cancelled = false;
+        const ASK_RE = /ask[_-]?user[_-]?question|user[_-]?question|ask[_-]?question/i;
+        const callIdOf = (e) => {
+          const d = (e && e.data) || {};
+          const c = d.call || {};
+          return d.callId || d.callID || c.callId || c.id || '';
+        };
+        const nameOf = (e) => {
+          const d = (e && e.data) || {};
+          const c = d.call || {};
+          const n = d.name || d.toolName || d.tool || c.name || '';
+          return typeof n === 'string' && n ? n : 'tool';
+        };
+        const pendingOf = (events) => {
+          let lastCall = null;
+          const resultIds = new Set();
+          for (const e of events) {
+            if (!e) continue;
+            if (e.type === 'tool/call') lastCall = e;
+            else if (e.type === 'tool/result') {
+              const cid = callIdOf(e);
+              if (cid) resultIds.add(cid);
+            }
+          }
+          if (!lastCall) return false;
+          if (!ASK_RE.test(nameOf(lastCall))) return false;
+          const cid = callIdOf(lastCall);
+          return !(cid && resultIds.has(cid));
+        };
+        const tick = async () => {
+          const cur = awaitByIdRef.current || {};
+          const targets = Object.keys(cur).filter((id) => cur[id] && cur[id].running && !cur[id].blank);
+          if (!targets.length) {
+            if (!cancelled) setAwaitingIds((prev) => (prev.size ? new Set() : prev));
+            return;
+          }
+          const next = new Set();
+          await Promise.all(targets.map(async (id) => {
+            try {
+              const res = await fetch(`/hub/session-events?session=${encodeURIComponent(id)}&limit=30`);
+              if (!res.ok) return;
+              const data = await res.json();
+              if (pendingOf((data && data.events) || [])) next.add(String(id));
+            } catch (error) { /* 单个失败保持原判 */ }
+          }));
+          if (cancelled) return;
+          setAwaitingIds((prev) => {
+            if (prev.size === next.size) {
+              let same = true;
+              for (const x of next) if (!prev.has(x)) { same = false; break; }
+              if (same) return prev;
+            }
+            return next;
+          });
+        };
+        const first = setTimeout(tick, 800);
+        const timer = setInterval(tick, 2000);
+        return () => { cancelled = true; clearTimeout(first); clearInterval(timer); };
+      }, []);
 
       // 会话 → (项目, 成员) 归组；无法解析标题的会话单独归入「未分组」
       const groups = React.useMemo(() => {
@@ -954,7 +1073,7 @@ function summarizeMessage(raw) {
           // 就是 blank，标题已是「项目 · 成员」——一并过滤会让新项目在侧栏彻底看不见
           // （用户报「新项目建不了，没反应」）。所以 blank 只过滤**还没被命名**的空壳。
           if (session.blank && !projectOfTitle(session.displayTitle || session.title)) continue;
-          if (archived.has(String(id))) continue;
+          if (archived.has(bareId(id))) continue;
           // 2026-11-10（用户令）：白名单改「事后隐藏」——只跳过**归档失败过**的会话，
           // 不再用磁盘白名单全量过滤（那样会让新建会话因轮询延迟而整段生命期不可见）。
           if (hiddenIds.has(bareId(id))) continue;
@@ -975,13 +1094,14 @@ function summarizeMessage(raw) {
             /** 分身名（父名｜标签）→ base 用于快捷栏聚合 */
             base: String(member).split('｜')[0].trim() || member,
             isClone: String(member).includes('｜'),
-            running: Boolean(session.running),
+            running: Boolean(session.running) && !awaitingIds.has(String(id)),
+            awaiting: Boolean(session.running) && awaitingIds.has(String(id)),
             // 真数据源：会话自带 updatedAt（若有）→ 本地 lastActive 记录
         updatedAt: (session.updatedAt || 0) || lastActiveOf(id),
           });
         }
         return map;
-      }, [byId, archived, hiddenIds, purgedIds]);
+      }, [byId, archived, hiddenIds, purgedIds, awaitingIds]);
 
       // 空闲时长补全（2026-11-09）：对还没有 lastActive 的会话拉 /hub/session-events?limit=1
     // 取最后一条事件的 time。分身（标题带｜）优先——用户最常盯的就是分身行。
@@ -1104,7 +1224,50 @@ function summarizeMessage(raw) {
       const looseAll = groups.get(LOOSE_GROUP) || [];
       // 2026-11-10（用户令）：白名单改「事后隐藏」后，groups 里已经按 hiddenIds 过滤过了，
       // 这里不再二次过滤（否则又回到「新建会话要等白名单」的老问题）。
-      const looseMembers = looseAll;
+      // ── subagent 子会话过滤（2026-12-08）────────────────────────────────
+      // 用户报「未分组 30，清理了还在」。诊断出来这 30 个全是 subagent 测试会话：
+      // `subagent-hide-probe child` / `Subagent sanity check` / `Diag subagent run` …
+      // 它们标题里没有 ` · `，所以落进「未分组」；而 hub-desktop-ui 早就有 subagent
+      // 过滤（探 `/hub/session-subagent`），project-room 这边缺了这道。
+      //
+      // 为什么不能靠归档：这些会话不在 workspace.json 的 sessionIds 白名单里，
+      // `archiveSession` 必报 `no such session`（实测 31/31 全失败）。
+      // 正确的做法是根本不渲染它们。
+      const [subagentIds, setSubagentIds] = React.useState(() => new Set());
+      const subagentProbedRef = React.useRef(new Set());
+      React.useEffect(() => {
+        let cancelled = false;
+        const targets = looseAll
+          .map((m) => String(m.id))
+          .filter((id) => id && !subagentProbedRef.current.has(bareId(id)));
+        if (!targets.length) return undefined;
+        (async () => {
+          for (const id of targets.slice(0, 40)) {
+            if (cancelled) return;
+            const bare = bareId(id);
+            subagentProbedRef.current.add(bare);
+            try {
+              const res = await fetch(`${API.replace(/\/project-room$/, '')}/hub/session-subagent?session=${encodeURIComponent(id)}`);
+              const data = await res.json();
+              if (cancelled) return;
+              if (data && data.ok && data.subagent) {
+                setSubagentIds((prev) => {
+                  if (prev.has(bare)) return prev;
+                  const next = new Set(prev);
+                  next.add(bare);
+                  return next;
+                });
+              }
+            } catch (error) { /* 单个失败跳过 */ }
+          }
+        })();
+        return () => { cancelled = true; };
+      }, [looseAll]);
+
+      // 真正展示的「未分组」：剔掉已确认是 subagent 的子会话
+      const looseMembers = looseAll.filter((m) => !subagentIds.has(bareId(m.id)));
+
+
       const shownProjects = React.useMemo(
         () => projectNames.filter((name) => showLoose || name !== LOOSE_GROUP),
         [projectNames, showLoose],
@@ -1323,8 +1486,18 @@ function summarizeMessage(raw) {
       };
 
       const archiveLoose = async () => {
-        const list = groups.get(LOOSE_GROUP) || [];
-        if (!list.length) { setClearMsg('没有未分组的会话'); return; }
+        const raw = groups.get(LOOSE_GROUP) || [];
+        // 已归档的不再重复提交：DSH 的 archiveSession 对已归档会话会抛
+        // `live sessions and session persistence hold no such session`（实测），
+        // 既不做幂等又会让整批结果看起来"失败"，误导用户。
+        const list = raw.filter((m) => !archived.has(bareId(m.id)));
+        const already = raw.length - list.length;
+        if (!list.length) {
+          setClearMsg(already
+            ? `这 ${already} 个已在归档里，侧栏仍显示是过滤 bug（本次已修）`
+            : '没有未分组的会话');
+          return;
+        }
         if (!clearArmed) {
           // 两段式确认：桌面端 window.confirm 可能被静默拦掉，改用按钮自身状态
           setClearArmed(true);
@@ -1342,14 +1515,19 @@ function summarizeMessage(raw) {
           });
           const data = await res.json();
           if (data && data.ok) {
-            // 2026-11-10（用户令「事后隐藏」）：归档失败 = 磁盘上根本没这个会话（幽灵）。
-            // 既然删不掉，就记进隐藏集，下次渲染跳过它。
+            // 2026-12-08 用户报「清理了还在」——根因不是归档失败，是**归档成功也不隐藏**：
+            // 原逻辑只对 `failed` 里的 id 调 hideSession，成功的指望 archived 集合去过滤；
+            // 而 workspace.json 的 sessionIds 只登记了 17 个会话（磁盘上有 211 个），
+            // 196 个孤儿 archiveSession 必报 `no such session`，另有一批归档成功但
+            // 受 id 格式影响过滤不干净。
+            // 结论：**归档与渲染是两套账，别指望前者替后者收尾**。清理就该无条件隐藏，
+            // 这样不管 DSH 那边归档成功还是失败，侧栏都立刻干净。
             const failedList = Array.isArray(data.failed) ? data.failed : [];
-            for (const f of failedList) hideSession(f && f.id);
+            for (const m of list) hideSession(m.id);
             const failNote = failedList.length
-              ? `，失败 ${failedList.length}（${String((failedList[0] && failedList[0].error) || '').slice(0, 60)}；已隐藏）`
+              ? `，其中 ${failedList.length} 个 registry 不认（已隐藏）`
               : '';
-            setClearMsg(`已归档 ${data.archived}/${data.total}${failNote}`);
+            setClearMsg(`已清理 ${list.length} 个${already ? `（另有 ${already} 个原本就已归档）` : ''}${failNote}`);
             console.log('[project-room] archive result', data);
           } else {
             setClearMsg(`失败：${(data && data.error) || '未知'}`);
@@ -1542,7 +1720,7 @@ function summarizeMessage(raw) {
           disabled: hiddenIds.size === 0 || Boolean(settings.busy),
           style: {
             padding: '4px 10px', borderRadius: '6px',
-            fontSize: 'calc(11px + var(--dsh-content-font-delta, 0px))',
+            fontSize: 'calc((11px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1))',
             border: '1px solid var(--dsw-alias-border-secondary, #3a3a42)',
             background: 'transparent', color: 'inherit',
             cursor: hiddenIds.size === 0 ? 'default' : 'pointer',
@@ -1555,7 +1733,7 @@ function summarizeMessage(raw) {
           disabled: hiddenIds.size === 0 || Boolean(settings.busy),
           style: {
             padding: '4px 10px', borderRadius: '6px',
-            fontSize: 'calc(11px + var(--dsh-content-font-delta, 0px))',
+            fontSize: 'calc((11px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1))',
             border: `1px solid ${settings.purgeArmed ? '#f87171' : 'var(--dsw-alias-border-secondary, #3a3a42)'}`,
             background: settings.purgeArmed ? 'rgba(248, 113, 113, 0.16)' : 'transparent',
             color: settings.purgeArmed ? '#f87171' : 'inherit',
@@ -1565,14 +1743,14 @@ function summarizeMessage(raw) {
           onClick: purgeGhosts,
         }, settings.purgeArmed ? '确认删除幽灵会话' : '删除幽灵会话'),
       ),
-      h('div', { className: 'pr-hint', style: { fontSize: 'calc(10px + var(--dsh-content-font-delta, 0px))' } },
+      h('div', { className: 'pr-hint', style: { fontSize: 'calc((10px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1))' } },
         '（这些是归档时报 no such session 的幽灵会话，磁盘上已不存在：点「删除」彻底移除，点「恢复」只会让它们重新出现在侧栏）'),
       purgedIds.size
-        ? h('div', { className: 'pr-hint', style: { fontSize: 'calc(10px + var(--dsh-content-font-delta, 0px))' } },
+        ? h('div', { className: 'pr-hint', style: { fontSize: 'calc((10px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1))' } },
             `已删除的幽灵会话：${purgedIds.size} 个（不会再显示）`)
         : null,
       h('div', { className: 'pr-hint', style: { marginTop: '10px' } }, '显示'),
-      h('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'calc(11px + var(--dsh-content-font-delta, 0px))', cursor: 'pointer', padding: '3px 0' } },
+      h('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'calc((11px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1))', cursor: 'pointer', padding: '3px 0' } },
         h('input', {
           type: 'checkbox',
           checked: showIdleAgo,
@@ -1583,7 +1761,7 @@ function summarizeMessage(raw) {
         }),
         h('span', null, '显示「多久前运行 / 距上次活动」'),
       ),
-      h('div', { className: 'pr-hint', style: { fontSize: 'calc(10px + var(--dsh-content-font-delta, 0px))' } },
+      h('div', { className: 'pr-hint', style: { fontSize: 'calc((10px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1))' } },
         '关闭后空闲项不再显示相对时间，运行中仍显示本轮已运行时长。'),
             h('div', { className: 'pr-modal-actions' },
               h('button', { className: 'pr-btn', onClick: () => setSettings(null) }, '取消'),
@@ -1664,7 +1842,7 @@ function summarizeMessage(raw) {
             // 管理者名统一取 ⚙ 设置里的值（submit 里 member 为空即回落 managerName()）。
             h('div', {
               style: {
-                fontSize: 'calc(10.5px + var(--dsh-content-font-delta, 0px))',
+                fontSize: 'calc((10.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1))',
                 color: 'var(--dsw-alias-label-secondary)',
               },
             },
@@ -1895,16 +2073,28 @@ function summarizeMessage(raw) {
                     cloneList.length
                       ? h('span', { className: 'pr-chip-badge', title: `${cloneList.length} 个分身 · 见下方子行，点哪个开哪个的独立对话（分列视图已于 2026-11-09 取消）` }, `+${cloneList.length}`)
                       : null,
-                    m.running ? h('span', { className: 'pr-running-dot', title: '运行中' }) : null,
+                    m.awaiting
+                      ? h('span', {
+                        className: 'pr-running-dot pr-awaiting-dot',
+                        title: '等你回答',
+                        style: { background: 'var(--dsw-alias-state-warning-primary, #d08a2e)', animation: 'none' },
+                      })
+                      : (m.running ? h('span', { className: 'pr-running-dot', title: '运行中' }) : null),
               // 2026-11-09：空闲也显示（原实现 elapsed 为空就 null）。运行中=已运行，空闲=距上次活动。
-              (() => {
-                const mLast = m.updatedAt || 0;
+              m.awaiting
+                ? h('span', {
+                  className: 'pr-chip-elapsed',
+                  title: '已停下来等你回答',
+                  style: { color: 'var(--dsw-alias-state-warning-primary, #d08a2e)' },
+                }, '等你回答')
+                : (() => {
+                  const mLast = m.updatedAt || 0;
                   if (!elapsed && (!mLast || !showIdleAgo)) return null;
-                return h('span', {
-                  className: elapsed ? 'pr-chip-elapsed' : 'pr-chip-elapsed idle',
-                  title: elapsed ? `已运行 ${elapsed}` : '距上次活动',
-                }, elapsed || relTime(mLast));
-              })(),
+                  return h('span', {
+                    className: elapsed ? 'pr-chip-elapsed' : 'pr-chip-elapsed idle',
+                    title: elapsed ? `已运行 ${elapsed}` : '距上次活动',
+                  }, elapsed || relTime(mLast));
+                })(),
                     ),
                     cloneList.length
                       ? h('div', { className: 'pr-chip-clones' },
