@@ -1,0 +1,26 @@
+{
+  "name": "dsh-desktop-watchdog",
+  "version": "0.2.20",
+  "type": "module",
+  "description": "Desktop window control for the DeepSeek Harness app: a detached close-and-relaunch watchdog and a startup maximize restorer, both with no console window.",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "window-state.js",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.1-rc.1"
+  },
+  "peerDependencies": {
+    "dsh-hub-core": "^0.1.0"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "dsh-plugin",
+    "ai-agent-hub"
+  ],
+  "license": "MIT"
+}

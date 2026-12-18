@@ -1,61 +1,61 @@
 {
-  "exportedAt": "2026-11-13T02:09:52.977Z",
+  "exportedAt": "2026-12-18T14:54:03.422Z",
   "plugins": [
     {
       "dir": "hub-desktop-ui",
       "name": "dsh-hub-desktop-ui",
-      "version": "0.2.25",
+      "version": "0.3.0",
       "description": "Compact DSH front-end: sidebar status card, project and task-line integration, in-session group chat room, and a guided new-project dialog. Follows the DSH theme as-is.",
       "files": 13
     },
     {
       "dir": "project-room",
       "name": "dsh-project-room",
-      "version": "0.2.11",
+      "version": "0.2.16",
       "description": "Project rooms for DeepSeek Harness: group sessions into projects, see per-project runtime, and open a room with a shared board, task list, todo queue and message delivery to member sessions.",
-      "files": 9
+      "files": 8
     },
     {
       "dir": "hub-callout",
       "name": "dsh-hub-callout",
-      "version": "0.1.5",
+      "version": "0.1.7",
       "description": "把消息里的 GitHub admonition 语法（> [!NOTE] / > [!BOOK] 等）渲染成带彩色标题的提示块。",
-      "files": 9
+      "files": 8
     },
     {
       "dir": "quota-panel",
       "name": "dsh-hub-quota-panel",
-      "version": "0.1.5",
+      "version": "0.1.7",
       "description": "侧栏余额与用量面板：DeepSeek 账号余额 + 今日/本会话 token 用量（数据真实，失败显式提示）。",
-      "files": 10
+      "files": 8
     },
     {
       "dir": "reminders",
       "name": "dsh-hub-reminders",
-      "version": "0.1.8",
+      "version": "0.1.13",
       "description": "DSH 会话 hook 注入：按白名单运行仓库 hooks/*.py，并把提醒文本注入每一轮（开工自检 / 测试清理 / 实事求是等）",
-      "files": 6
+      "files": 5
     },
     {
       "dir": "tool-policy",
       "name": "dsh-hub-tool-policy",
-      "version": "0.1.5",
+      "version": "0.1.7",
       "description": "DSH 工具调用策略：拦截内联多行 Python、微信转发、来源标签等高风险写法",
-      "files": 6
+      "files": 5
     },
     {
       "dir": "curator",
       "name": "dsh-hub-curator",
-      "version": "0.1.5",
+      "version": "0.1.7",
       "description": "DSH 经验 curator：每 N 轮让 LLM 判定哪些经验值得沉淀（memory / skill / hook 三分类）",
-      "files": 6
+      "files": 5
     },
     {
       "dir": "branch",
       "name": "dsh-hub-branch",
-      "version": "0.1.5",
+      "version": "0.1.7",
       "description": "DSH 会话分支：branch-list / branch-fork / branch-pin / branch-merge 四个命令",
-      "files": 6
+      "files": 5
     },
     {
       "dir": "hub-suite",
@@ -63,6 +63,48 @@
       "version": "0.1.2",
       "description": "AI-Agent-Hub 的 DSH 插件套装：一条命令装齐 project-room / hub-desktop-ui / callout / quota-panel / reminders / tool-policy / curator / branch（含依赖闭包）。其他插件包：dsh-hub-core、dsh-compact-tool 等由依赖自动带入。",
       "files": 4
+    },
+    {
+      "dir": "hub-core",
+      "name": "dsh-hub-core",
+      "version": "0.1.11",
+      "description": "Shared host-side primitives for the AI-Agent-Hub DSH plugins: repo-root detection, session-title parsing, and session event reading. Nothing here mounts UI or registers tools — every other ai-agent-hub plugin depends on this one.",
+      "files": 13
+    },
+    {
+      "dir": "hub-clone-handoff",
+      "name": "dsh-clone-handoff",
+      "version": "0.1.1",
+      "description": "Clone-session archiving for AI-Agent-Hub DSH projects: on archive, mechanically extracts every assistant message of the clone into .hub/projects/<project>/clone-handoffs/ so the parent agent can grep it later.",
+      "files": 3
+    },
+    {
+      "dir": "hub-desktop-watchdog",
+      "name": "dsh-desktop-watchdog",
+      "version": "0.2.20",
+      "description": "Desktop window control for the DeepSeek Harness app: a detached close-and-relaunch watchdog and a startup maximize restorer, both with no console window.",
+      "files": 4
+    },
+    {
+      "dir": "hub-queue-triage",
+      "name": "dsh-queue-triage",
+      "version": "0.1.7",
+      "description": "Queue triage for AI-Agent-Hub DSH projects: when a message arrives at a running session, a one-shot triage clone decides whether to steer it into the running turn, open a new task line, or ignore it.",
+      "files": 3
+    },
+    {
+      "dir": "hub-agent-tasks",
+      "name": "dsh-agent-tasks",
+      "version": "0.2.2",
+      "description": "Task-line and agent-messaging tools for AI-Agent-Hub DSH projects: taskline_create/prompt/list/messages/archive/rename/waits, agent_message, routing_put, resume_session, plus the project-manager protocol injection.",
+      "files": 5
+    },
+    {
+      "dir": "hub-sync-bridge",
+      "name": "dsh-sync-bridge",
+      "version": "0.1.3",
+      "description": "Cross-machine git sync for AI-Agent-Hub DSH setups: mirrors .hub/ project state between machines over a git remote. Disabled by default.",
+      "files": 5
     }
   ]
 }

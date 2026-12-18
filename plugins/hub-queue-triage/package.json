@@ -1,0 +1,26 @@
+{
+  "name": "dsh-queue-triage",
+  "version": "0.1.7",
+  "type": "module",
+  "description": "Queue triage for AI-Agent-Hub DSH projects: when a message arrives at a running session, a one-shot triage clone decides whether to steer it into the running turn, open a new task line, or ignore it.",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.1-rc.1"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "dsh-plugin",
+    "ai-agent-hub"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "dsh-hub-core": "^0.1.0",
+    "dsh-clone-handoff": "^0.1.0"
+  }
+}

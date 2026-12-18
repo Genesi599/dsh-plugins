@@ -1,4 +1,4 @@
-import { realpathSync, existsSync, appendFileSync } from "node:fs";
+import { realpathSync, existsSync, appendFileSync, readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
@@ -6,6 +6,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 export const name = "ai-agent-hub-reminders";
 
 const SCRIPT_ALLOWLIST = Object.freeze([
+    "memory_lookup_guard.py",
     "session_memory_check.py",
     "tools_registry_reminder.py",
     "report_navigation_reminder.py",
@@ -26,6 +27,19 @@ const SCRIPT_ALLOWLIST = Object.freeze([
     "url_format_reminder.py",
     "media_link_check.py",
     "analysis_method_standards_reminder.py",
+    "singlecell_proportion_method_gate.py",
+    "wiki_tag_visual_gate.py",
+    "wiki_gene_protein_split_gate.py",
+    "wiki_title_language_gate.py",
+    "analysis_read_log_first_gate.py",
+    "analysis_index_update_gate.py",
+    "superseded_artifact_reminder.py",
+    "enrichment_template_guard.py",
+    "figure_source_guard.py",
+    "protein_localization_hpa.py",
+    "report_plain_prose_reminder.py",
+    "report_integration_guard.py",
+    "species_term_consistency_reminder.py",
     "figure_text_consistency_reminder.py",
     "taskline_upkeep_reminder.py",
     "zotero_first_reminder.py",
@@ -48,7 +62,6 @@ const SCRIPT_ALLOWLIST = Object.freeze([
     "stelscala_schedule_live_reminder.py",
     "stelscala_task_intake_reminder.py",
     "stelscala_node_to_task_reminder.py",
-    "credential_vault_reminder.py",
     "desktop_archive_cleanup_reminder.py",
     "dsh_plot_gate.py",
     "figure_text_sync_reminder.py",
@@ -150,8 +163,19 @@ export function parseHookResponse(stdout) {
   } catch {
     return undefined;
   }
-  const context = data?.hookSpecificOutput?.additionalContext ?? data?.context;
-  return typeof context === "string" && context.trim() ? context.trim() : undefined;
+  const hso = data?.hookSpecificOutput ?? {};
+  const context = hso.additionalContext ?? data?.context;
+  const permitted = hso.permissionDecision ?? data?.decision;
+  const denied = String(permitted ?? "").toLowerCase() === "deny";
+  const text = typeof context === "string" && context.trim() ? context.trim() : "";
+  if (!denied && !text) return undefined;
+  return {
+    context: text || undefined,
+    deny: denied,
+    reason: typeof (hso.permissionDecisionReason ?? data?.reason) === "string"
+      ? (hso.permissionDecisionReason ?? data?.reason)
+      : undefined,
+  };
 }
 
 export function runHook(config, script, payload, signal) {
@@ -202,6 +226,45 @@ export function runHook(config, script, payload, signal) {
     });
     child.stdin.end(payload, "utf8");
   });
+}
+
+// —— hook 失败告警（2026-12-14 用户令「给 hook 加失败告警」）——
+// Why：失败原先只走 console.warn，滚一下就没了。实测 docsify 报告 hook 因 stdin
+// 按 GBK 解码而静默失效，期间用户以为"已经写成 hook 了"却始终没生效；kimi adapter
+// 更是缺 import os，每次调用必抛 NameError。失败不浮到会话里，就等于没人知道 hook 死了。
+// How：收集每次失败，按 30 分钟冷却去重，汇总成一条注入到模型的提醒。
+const HOOK_FAILURE_COOLDOWN_MS = 30 * 60 * 1000;
+const hookFailures = new Map(); // filename -> { count, reportedAt, message }
+
+export function recordHookFailure(filename, error) {
+  const message = String((error && error.message) || error || "unknown error")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
+  const prev = hookFailures.get(filename);
+  hookFailures.set(filename, {
+    count: (prev ? prev.count : 0) + 1,
+    reportedAt: prev ? prev.reportedAt : 0,
+    message,
+  });
+}
+
+/** 取出冷却已过的失败，组成一条提醒；没有可报的返回空串。 */
+export function drainHookFailures(now = Date.now()) {
+  const lines = [];
+  for (const [filename, info] of hookFailures) {
+    if (now - info.reportedAt < HOOK_FAILURE_COOLDOWN_MS) continue;
+    info.reportedAt = now;
+    lines.push(`- ${filename}（累计 ${info.count} 次）：${info.message}`);
+  }
+  if (lines.length === 0) return "";
+  return "【hook 失败告警】以下 hook 执行失败，它们本该给出的提醒本轮没有生效：\n"
+    + lines.join("\n")
+    + "\n多为编码 / 语法 / 依赖问题；修好前相关规则不会自动出现，别当成规则已生效。";
+}
+
+export function __resetHookFailures() {
+  hookFailures.clear();
 }
 
 export function apply(ctx, rawConfig = {}) {
@@ -259,15 +322,43 @@ function applyInner(ctx, rawConfig = {}) {
     return runHook(config, script, JSON.stringify(eventPayload), signal);
   };
 
-  // 2026-11-16：补 tools/pre-execute 通道。
-  // 本插件原先只挂 agent/pre-step（= UserPromptSubmit），所以 hpc_parallel_check 与
-  // server_data_provenance_reminder 里的 PreToolUse 分支在 DSH 下一直是死代码。
-  // 只跑这两个声明了 pre-tool 意图的脚本，避免每次工具调用都 spawn 全部 29 个 python；
-  // 结果先入队，由下一次 agent/pre-step 合并注入（pre-execute 本身没有注入通道）。
-  const PRE_TOOL_SCRIPTS = Object.freeze([
-    "hpc_parallel_check.py",
-    "server_data_provenance_reminder.py",
-  ]);
+  // 2026-12-12：把「谁该在 tools/pre-execute 里跑」从手工白名单改为**加载时自动发现**。
+  //
+  // Why：白名单是手维护的常量。2026-11-16 定了 2 个，此后新写的拦截器
+  // （hpc_compute_node_only_reminder.py，能发 deny）没被加进来 → 拿不到 tool_input，
+  // 一直是死代码，直接在登录节点跑起了 BayesPrism。核查还发现 report_navigation_reminder.py
+  // 同样能发 deny、同样没被调用；drawing_standards / humanizer / ppt_standard 三者的
+  // 工具侧分支也是死的。手工名单必然随新增脚本漂移，改成按源码自动判定。
+  //
+  // 判据：源码里既出现 `PreToolUse` 字面量、又真的按事件名分支（而不是只在 docstring 提到）。
+  // 只在插件加载时扫一次，38 个小文件，开销可忽略；相比「每次工具调用 spawn 全部 38 个 python」
+  // 仍然只跑真正需要的几个。
+  const PRE_TOOL_TOKEN = /PreToolUse/;
+  // 兼容两种写法：按事件名分支（`!= "PreToolUse"` / `hook_event_name ... PreToolUse`），
+  // 或不看事件、直接返回 permissionDecision 的纯拦截器。
+  const PRE_TOOL_BRANCH = /hook_event_name[\s\S]{0,80}PreToolUse|!?={1,2}\s*["']PreToolUse["']|permissionDecision/;
+  const detectPreToolScripts = () => {
+    const found = [];
+    for (const { filename, script } of scripts) {
+      let source;
+      try {
+        source = readFileSync(script, "utf8");
+      } catch (error) {
+        warn(`读取 hook 源码失败，跳过 pre-tool 判定：${filename}: ${String(error)}`);
+        continue;
+      }
+      if (PRE_TOOL_TOKEN.test(source) && PRE_TOOL_BRANCH.test(source)) found.push(filename);
+    }
+    return found;
+  };
+  const PRE_TOOL_SCRIPTS = Object.freeze(
+    Array.isArray(config.preToolScripts) && config.preToolScripts.length > 0
+      ? config.preToolScripts
+      : detectPreToolScripts(),
+  );
+  if (PRE_TOOL_SCRIPTS.length > 0) {
+    warn(`tools/pre-execute 通道启用 ${PRE_TOOL_SCRIPTS.length} 个脚本：${PRE_TOOL_SCRIPTS.join(", ")}`);
+  }
   const pendingPreNotes = [];
 
   ctx.on("tools/pre-execute", async (exec, next) => {
@@ -282,10 +373,26 @@ function applyInner(ctx, rawConfig = {}) {
         cwd: process.cwd(),
       };
       const settled = await Promise.allSettled(
-        available.map(async (filename) => await runOne(filename, payload, undefined)),
+        available.map(async (filename) => {
+          try {
+            return await runOne(filename, payload, undefined);
+          } catch (error) {
+            recordHookFailure(filename, error);
+            throw error;
+          }
+        }),
       );
+      // 拦截优先：任一 hook 返回 deny 就直接拒绝本次工具调用（waterfall 语义：
+      // 非 allow/cancel 的 decision 即被视为拒绝，见 DSH tools/pre-execute 消费者）
+      const denials = [];
       for (const result of settled) {
-        if (result.status === "fulfilled" && result.value) pendingPreNotes.push(result.value);
+        if (result.status !== "fulfilled" || !result.value) continue;
+        const value = result.value;
+        if (value.deny) denials.push(value.reason || "hook denied this tool call");
+        else if (value.context) pendingPreNotes.push(value.context);
+      }
+      if (denials.length > 0) {
+        return { kind: "deny", reason: denials.join("\n\n") };
       }
     } catch (error) {
       console.warn(`ai-agent-hub-reminders: pre-tool failed: ${String(error)}`);
@@ -313,12 +420,13 @@ function applyInner(ctx, rawConfig = {}) {
     if (config.sessionMemory && !sessionMemoryInjected.has(agent) && byFilename.has("session_memory_check.py")) {
       sessionMemoryInjected.add(agent);
       try {
-        const context = await runOne("session_memory_check.py", { hook_event_name: "SessionStart" }, signal);
-        if (context) {
-          injections.push(context);
+        const started = await runOne("session_memory_check.py", { hook_event_name: "SessionStart" }, signal);
+        if (started?.context) {
+          injections.push(started.context);
           summaries.push("session-memory");
         }
       } catch (error) {
+        recordHookFailure("session_memory_check.py", error);
         console.warn(`ai-agent-hub-reminders: session-memory failed: ${String(error)}`);
       }
     }
@@ -327,12 +435,25 @@ function applyInner(ctx, rawConfig = {}) {
     const settled = await Promise.allSettled(
       scripts
         .filter(({ filename }) => filename !== "session_memory_check.py")
-        .map(async ({ filename, script }) => ({ filename, context: await runHook(config, script, JSON.stringify(payload), signal) })),
+        .map(async ({ filename, script }) => {
+          try {
+            return { filename, context: await runHook(config, script, JSON.stringify(payload), signal) };
+          } catch (error) {
+            recordHookFailure(filename, error);
+            throw error;
+          }
+        }),
     );
     for (const result of settled) {
       if (result.status !== "fulfilled" || !result.value.context) continue;
       injections.push(result.value.context);
       summaries.push(result.value.filename.replace(/\.py$/i, ""));
+    }
+    // 失败告警：hook 静默失效时用户看不到任何信号，这里把它顶到会话里
+    const failureNote = drainHookFailures();
+    if (failureNote) {
+      injections.push(failureNote);
+      summaries.push("hook-failures");
     }
     if (injections.length === 0) return decision;
     return {

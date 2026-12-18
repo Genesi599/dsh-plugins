@@ -1,0 +1,12 @@
+{
+  "name": "dsh-clone-handoff",
+  "version": "0.1.1",
+  "type": "module",
+  "description": "Clone-session archiving for AI-Agent-Hub DSH projects: on archive, mechanically extracts every assistant message of the clone into .hub/projects/<project>/clone-handoffs/ so the parent agent can grep it later.",
+  "main": "index.js",
+  "files":["index.js","README.md"],
+  "engines": { "dsh": ">=0.2.1-rc.1" },
+  "peerDependencies": { "dsh-hub-core": "^0.1.0" },
+  "keywords": ["deepseek-harness", "dsh", "plugin", "dsh-plugin", "ai-agent-hub"],
+  "license": "MIT"
+}

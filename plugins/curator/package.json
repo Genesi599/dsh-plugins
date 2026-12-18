@@ -1,6 +1,6 @@
 {
   "name": "dsh-hub-curator",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "type": "module",
   "main": "./index.js",
   "description": "DSH 经验 curator：每 N 轮让 LLM 判定哪些经验值得沉淀（memory / skill / hook 三分类）",

@@ -7860,6 +7860,26 @@ function HubWorkspaces(props) {
       // —— 余额行（2026-10-21 合并进本卡，取代独立的 quota-panel 卡片）——
       // 数据 GET /hub/quota，60s 刷新；失败显示「余额不可用」+ hover 原因，绝不显示 0 冒充。
       const wide = props && props.wide !== undefined ? Boolean(props.wide) : true;
+      // 2026-12-09（会议 #206）：重启按钮要说「将影响 N 条活跃线」。
+      // N 来自 Host `/hub/running-count` —— 客户端 byId 的 running 是本会话视角，
+      // 而重启影响整进程所有线，必须问 agents 服务（判据同 /hub/is-running）。
+      // 拉到之前先按 null 处理（不显示数字），避免 0 误导成「没有线在跑」。
+      const [runningCount, setRunningCount] = React.useState(null);
+      React.useEffect(() => {
+        let cancelled = false;
+        const load = async () => {
+          try {
+            const res = await fetch('/hub/running-count', { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (cancelled || !data || !data.ok) return;
+            setRunningCount(Number(data.running) || 0);
+          } catch (error) { /* Host 未起就下次再说 */ }
+        };
+        load();
+        const timer = setInterval(load, 15000);
+        return () => { cancelled = true; clearInterval(timer); };
+      }, []);
       // 其它插件挂在同一个 footer 槽里的入口（cordis-panel / scifork 等）：CSS 已把它们
       // 视觉隐藏（见 apply() 注入的样式），这里把它们的**文字标签**收进本卡的「⋯」菜单，
       // 点菜单项 = 点原来那个隐藏元素，功能不丢（2026-10-21 单卡合并）。
@@ -8190,7 +8210,9 @@ function HubWorkspaces(props) {
             type: 'button',
             title: recording
               ? '正在录屏（重启前 6 秒画面会存到 .hub/restart-recordings/）'
-              : '重启 DSH（会中断运行中的任务；点两次确认，重启前会自动录屏 6 秒抓报错）',
+              : (runningCount === null || runningCount === 0
+                ? '重启 DSH（当前没有线在运行；点两次确认，重启前会自动录屏 6 秒抓报错）'
+                : `重启 DSH（将影响 ${runningCount} 条正在运行的线；点两次确认，重启前会自动录屏 6 秒抓报错）`),
             onClick: restart,
             style: {
               flex: '0 0 auto', height: '18px', padding: '0 8px', borderRadius: '9px',
@@ -8779,6 +8801,142 @@ function HubWorkspaces(props) {
         else root.removeAttribute(toggle.attr);
       } catch (error) { /* ignore */ }
     }
+
+    /* 2026-12-15 用户：「code review 还是不能隐藏」——上面两颗开关只覆盖出厂按钮，
+       面板行（PanelRow）一直没有可隐藏的接口。
+       侧栏面板行在 DOM 上是 <button aria-label="<面板名>">（app.asar 里 dsh-client-ui-sidebar
+       的 PanelRow 把 label 写进 aria-label），**不带 data-id**，所以只能按 aria-label 匹配。
+       做法：把用户选中的面板名生成一条 <style>，命中即 display:none；名字存 localStorage。
+       面板名随语言变（aria-label 是当前 locale 的显示名），所以设置页里直接扫实测到的名字。 */
+    const HIDDEN_PANELS_KEY = 'hub.sidebar.hiddenPanels';
+    const HIDDEN_PANELS_STYLE_ID = 'hub-hidden-panels-style';
+    function readHiddenPanels() {
+      try {
+        const raw = window.localStorage.getItem(HIDDEN_PANELS_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string' && item) : [];
+      } catch (error) { return []; }
+    }
+    function writeHiddenPanels(labels) {
+      try { window.localStorage.setItem(HIDDEN_PANELS_KEY, JSON.stringify(labels)); } catch (error) { /* ignore */ }
+    }
+    function applyHiddenPanels(labels) {
+      try {
+        let style = document.getElementById(HIDDEN_PANELS_STYLE_ID);
+        if (!style) {
+          style = document.createElement('style');
+          style.id = HIDDEN_PANELS_STYLE_ID;
+          document.head.appendChild(style);
+        }
+        style.textContent = (labels || [])
+          .map((label) => `[data-slot="sidebar"] button[aria-label=${JSON.stringify(label)}]{display:none !important}`)
+          .join('\n');
+      } catch (error) { /* ignore */ }
+    }
+    /** 扫当前侧栏里实际存在的面板名（aria-label），供设置页列出可勾选项。 */
+    function detectSidebarPanels() {
+      const labels = [];
+      try {
+        for (const button of document.querySelectorAll('[data-slot="sidebar"] button[aria-label]')) {
+          const label = button.getAttribute('aria-label');
+          if (label && !labels.includes(label)) labels.push(label);
+        }
+      } catch (error) { /* ignore */ }
+      return labels;
+    }
+    function HubHiddenPanelsRow() {
+      const [hidden, setHidden] = React.useState(() => readHiddenPanels());
+      const [detected, setDetected] = React.useState(() => detectSidebarPanels());
+      const [draft, setDraft] = React.useState('');
+      React.useEffect(() => {
+        const timer = setInterval(() => setDetected(detectSidebarPanels()), 2000);
+        return () => clearInterval(timer);
+      }, []);
+      const commit = (next) => {
+        setHidden(next);
+        writeHiddenPanels(next);
+        applyHiddenPanels(next);
+      };
+      const toggleLabel = (label) => {
+        commit(hidden.includes(label) ? hidden.filter((item) => item !== label) : [...hidden, label]);
+      };
+      const addDraft = () => {
+        const label = draft.trim();
+        if (!label || hidden.includes(label)) { setDraft(''); return; }
+        commit([...hidden, label]);
+        setDraft('');
+      };
+      return h('div', {
+        style: {
+          display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 12px',
+          borderRadius: '10px', background: 'var(--dsw-alias-bg-layer-2)',
+        },
+      },
+      h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '8px' } },
+      h('span', { style: { fontSize: '13px', color: 'var(--dsw-alias-label-primary)' } }, 'Hide sidebar panels'),
+      h('span', {
+        style: { marginLeft: 'auto', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
+      }, hidden.length ? hidden.length + ' hidden' : 'none'),
+      ),
+      h('span', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)' } },
+        'Click a panel name to hide or show it. Names are the ones the panel actually shows; a hidden panel keeps working, it just leaves the list.'),
+      detected.length
+        ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
+          ...detected.map((label) => {
+            const isHidden = hidden.includes(label);
+            return h('button', {
+              key: label,
+              type: 'button',
+              onClick: () => toggleLabel(label),
+              title: isHidden ? 'Hidden — click to show' : 'Shown — click to hide',
+              style: {
+                padding: '3px 10px', borderRadius: '7px', cursor: 'pointer', fontSize: '11.5px',
+                border: '1px solid ' + (isHidden ? '#d97757' : 'var(--dsw-alias-border-l2)'),
+                background: isHidden ? 'rgba(217,119,87,.16)' : 'transparent',
+                color: isHidden ? '#d97757' : 'var(--dsw-alias-label-secondary)',
+                textDecoration: isHidden ? 'line-through' : 'none',
+              },
+            }, label);
+          }))
+        : h('span', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)' } },
+          'No panel entries found in the sidebar right now.'),
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+      h('input', {
+        type: 'text',
+        value: draft,
+        placeholder: 'Panel name not listed above…',
+        onChange: (event) => setDraft(event.target.value),
+        onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); addDraft(); } },
+        style: {
+          flex: 1, minWidth: 0, padding: '4px 8px', borderRadius: '7px', fontSize: '11.5px',
+          border: '1px solid var(--dsw-alias-border-l2)', background: 'transparent',
+          color: 'var(--dsw-alias-label-primary)',
+        },
+      }),
+      h('button', {
+        type: 'button',
+        onClick: addDraft,
+        style: {
+          padding: '3px 10px', borderRadius: '7px', cursor: 'pointer', fontSize: '11.5px',
+          border: '1px solid var(--dsw-alias-border-l2)', background: 'transparent',
+          color: 'var(--dsw-alias-label-secondary)',
+        },
+      }, 'Hide'),
+      ),
+      hidden.length
+        ? h('button', {
+          type: 'button',
+          onClick: () => commit([]),
+          style: {
+            alignSelf: 'flex-start', padding: '3px 10px', borderRadius: '7px', cursor: 'pointer',
+            border: '1px solid var(--dsw-alias-border-l2)', background: 'transparent',
+            color: 'var(--dsw-alias-label-secondary)', fontSize: '11.5px',
+          },
+        }, 'Show all again')
+        : null,
+      );
+    }
     function HubSidebarToggleRow(props) {
       const { label, hint, on, onChange } = props;
       return h('div', {
@@ -9022,6 +9180,7 @@ function HubWorkspaces(props) {
             setState((prev) => ({ ...prev, [toggle.key]: next }));
           },
         })),
+        h(HubHiddenPanelsRow),
       );
     }
 
@@ -9695,7 +9854,12 @@ function HubWorkspaces(props) {
             if (changed) {
               const sidebar = readSidebarWidthPx();
               if (sidebar) { try { dragSidebarHandleToPx(sidebar); } catch (error) { /* ensure 兜底 */ } }
-              applyChatWidthPx(readChatWidthPx());
+              // 2026-12-11 修「重启后宽度又变回去」：这里原本没带 raw，
+              // 于是 restoreHubPrefs 回填完成后这一行会用**启动瞬间的列宽**再 clamp 一次，
+              // 把上面 raw 正确应用的 887 压成 ~700 并写进 --dsh-chat-user-width。
+              // 上一轮 12-06 只修了主 tick（L9601 那条），漏了这条 retry 路径，
+              // 结果「设置当下看着对、重启后变窄」。凡是启动/恢复路径一律 raw。
+              applyChatWidthPx(readChatWidthPx(), { raw: true });
               applySidebarFontScale(readSidebarFontScale());
             }
             if (changed || tries >= 15) clearInterval(timer);
@@ -11033,6 +11197,8 @@ ctx.effect(() => {
         mount('settings.section', { id: 'hub-sidebar', order: 60, label: () => 'Sidebar' }, HubSidebarSettingsSection);
         ctx.effect(() => {
           for (const toggle of SIDEBAR_TOGGLES) applyToggle(toggle, readToggle(toggle));
+          // 2026-12-15：面板级隐藏（含 Code review 等出厂面板）——存 localStorage，启动即套用
+          applyHiddenPanels(readHiddenPanels());
         }, 'hub-desktop-ui: apply sidebar toggle preferences');
 
         // 2026-11-11 用户令「可以不覆盖吗」：不再拦截出厂的「New Session」按钮，恢复它原本行为。
@@ -11068,9 +11234,6 @@ ctx.effect(() => {
     };
   },
 });
-
-
-
 
 
 

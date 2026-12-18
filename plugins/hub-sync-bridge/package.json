@@ -1,0 +1,27 @@
+{
+  "name": "dsh-sync-bridge",
+  "version": "0.1.3",
+  "type": "module",
+  "description": "Cross-machine git sync for AI-Agent-Hub DSH setups: mirrors .hub/ project state between machines over a git remote. Disabled by default.",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "sync-bridge.js",
+    "quota-core.js",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.1-rc.1"
+  },
+  "peerDependencies": {
+    "dsh-hub-core": "^0.1.0"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "dsh-plugin",
+    "ai-agent-hub"
+  ],
+  "license": "MIT"
+}

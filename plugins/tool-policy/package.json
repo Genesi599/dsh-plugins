@@ -1,6 +1,6 @@
 {
   "name": "dsh-hub-tool-policy",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "type": "module",
   "main": "./index.js",
   "description": "DSH 工具调用策略：拦截内联多行 Python、微信转发、来源标签等高风险写法",

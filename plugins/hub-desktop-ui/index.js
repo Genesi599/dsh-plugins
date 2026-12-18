@@ -17,11 +17,16 @@ import { maximizeDesktopWindowOnStart, scheduleDesktopRestart } from 'dsh-deskto
 // 2026-11-10 拆包：分身归档 + 交接档案已独立成 dsh-clone-handoff
 import { collectEvents, writeCloneHandoff } from 'dsh-clone-handoff';
 // 2026-11-10 拆包：agent_message 等工具逐步搬进 dsh-agent-tasks
-import { registerAgentTools } from 'dsh-agent-tasks';
+import { registerAgentTools, recallMemory } from 'dsh-agent-tasks';
+import { registerAutoShellRotation } from './lib/shell-rotation-runtime.js';
 // 2026-11-09 拆包：session-events 已归入 dsh-hub-core
 import {
-  compactSessionEvents,
+  compactSessionEventsCached,
+  collectSubagentStarts,
   readSessionEvents,
+  readPendingModelSelections,
+  writePendingModelSelections,
+  pendingSelectionPayload,
   // 2026-11-10 拆包：任务线纯逻辑已搬进 dsh-hub-core/tasks.js
   INTERRUPT_IDLE_WAIT_MS,
   RESUME_MAX_PER_BOOT,
@@ -1827,6 +1832,59 @@ export function apply(ctx, config = {}) {
     }
   }, { prepend: true });
 
+  // —— 自动换壳（2026-12-16 用户令：真正提前换壳，不是提醒）——
+  // 阈值：≤600 轮 / 解压≥64MB / 压缩≥32MB / Host堆≥3000MB且≥120轮；任一命中即自动轮转。
+  // 运行时：lib/shell-rotation-runtime.js —— 新壳+rebind+归档旧壳+交接摘要+看门狗重启释放旧壳堆。
+  registerAutoShellRotation(ctx, { config, hostRoot, titleOf, defaultPreset });
+
+  // —— 记忆自动召回（2026-12-14，用户令"全都做"的阶段 1b）——
+  // 动机：memory/ 有 565 文件 / 3.72M 字符，但每轮注入的只有 113 个 hook 的规则提醒，
+  // 记忆内容从不进上下文——agent 不主动 Read 就等于没记，压缩后更是完全断线。
+  // 做法：用户消息一进来就先在 memory/ 里 BM25 检索，命中就注入 top-3（≤600 字）带 文件:行号，
+  // 让 agent 至少"知道有这条、去哪读"。阈值 12 分：低于它的多是单字噪声命中。
+  const MEMORY_RECALL_MIN_SCORE = 12;
+  const MEMORY_RECALL_MAX_CHARS = 600;
+  const memoryRecallSeen = new Map();
+  ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
+    const decision = await next();
+    if (decision.kind === 'reject' || (signal && signal.aborted)) return decision;
+    try {
+      const incoming = Array.isArray(decision.messages)
+        ? decision.messages.filter((m) => m && m.role === 'user') : [];
+      if (!incoming.length) return decision;
+      const userText = incoming
+        .flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+        .filter((p) => p && p.type === 'text' && typeof p.text === 'string')
+        .map((p) => p.text)
+        .join('\n')
+        .trim();
+      if (userText.length < 6) return decision;
+      const key = `${agent && agent.id ? agent.id : ''}:${userText.slice(0, 120)}`;
+      if (memoryRecallSeen.has(key)) return decision;
+      const root = join(hostRoot(ctx), 'memory');
+      const hits = recallMemory(root, userText, { top: 3, minScore: MEMORY_RECALL_MIN_SCORE });
+      if (!hits.length) return decision;
+      memoryRecallSeen.set(key, Date.now());
+      if (memoryRecallSeen.size > 64) memoryRecallSeen.delete(memoryRecallSeen.keys().next().value);
+      const lines = ['【记忆召回】本次提问在记忆库里命中了这些条目（BM25 top-3），需要细节直接 Read 原文：'];
+      let used = lines[0].length;
+      const seenPath = new Set();
+      for (const hit of hits) {
+        if (seenPath.has(hit.path)) continue; // 同一文件只留一条，避免三条都指同一个文件
+        seenPath.add(hit.path);
+        const line = `- ${hit.path}:${hit.line}｜${hit.heading.slice(0, 40)}｜${hit.snippet.slice(0, 110)}`;
+        if (used + line.length > MEMORY_RECALL_MAX_CHARS) break;
+        lines.push(line);
+        used += line.length + 1;
+      }
+      if (lines.length === 1) return decision;
+      return { kind: 'enter', messages: [...decision.messages, noticeMessage(lines.join('\n'), 'memory-recall')] };
+    } catch (error) {
+      console.warn(`[hub-desktop-ui] memory recall skipped: ${String(error)}`);
+      return decision;
+    }
+  });
+
   // 测试会话收尾自动归档：DSH 没有删除会话的 API，归档＝从侧栏移除（可恢复）。
   // 只按标题判定，避免误伤正常会话；关掉用 config archiveTestSessions: false。
   ctx.on('agent/turn-stopping', async ({ agent }) => {
@@ -2087,7 +2145,7 @@ export function apply(ctx, config = {}) {
       if (!routingPath) return;
       const routingFile = join(dirname(routingPath), 'routing.json');
       // 2026-10-26 自愈防御：写 _none 前先对账（防"重写文件"型写入方冲掉手工条目）
-      guardRoutingFile(project, hostRoot(hub));
+      guardRoutingFile(project, hostRoot(ctx));
       const read = readJsonForWrite(routingFile);
       if (!read.ok) {
         console.warn(`[hub-desktop-ui] routing.json 读取失败，跳过自动 _none（避免覆盖）：${String(read.error)}`);
@@ -2111,11 +2169,11 @@ export function apply(ctx, config = {}) {
   if (resumeInterrupted) {
     for (const delay of [12000, 90000, 240000]) {
       const timer = setTimeout(() => {
-        resumeInterruptedSessions(ctx, {
-          rearmGoals: autoRearmGoals,
-          rebuildGoals: autoRebuildGoals,
-          rebuildMaxChain: goalRebuildMaxChain,
-        })
+          resumeInterruptedSessions(ctx, {
+            rearmGoals: autoRearmGoals,
+            rebuildGoals: autoRebuildGoals,
+            rebuildMaxChain: goalRebuildMaxChain,
+          })
           .catch((error) => {
             console.warn('[hub-desktop-ui] resume sweep crashed:', String(error));
             recordResumeSweep(ctx, { resumed: [], skipped: [], crashed: String(error && error.message) });
@@ -2268,6 +2326,35 @@ export function apply(ctx, config = {}) {
     } catch (error) {
       // agent-preset/locked = 该会话已开跑（多半是冷恢复），按协议只告警
       console.warn(`[hub-desktop-ui] preset auto-switch skipped: ${String((error && error.message) || error)}`);
+    }
+  });
+
+  // 2026-12-16：全局切模型的冷会话延迟应用。selectModel 会 resumeAgent（整段读历史入堆），
+  // 不能在切换时对上百个冷会话做；等它因正常使用被恢复（agent/created，此时已 live）再套用。
+  ctx.on('agent/created', async ({ agent }) => {
+    try {
+      const pendingId = agent && agent.id !== undefined ? String(agent.id) : '';
+      if (!pendingId) return;
+      const pendingRoot = hostRoot(ctx);
+      const pending = readPendingModelSelections(pendingRoot);
+      if (!pending[pendingId]) return;
+      const payload = pendingSelectionPayload(pending[pendingId]);
+      const controller = ctx.get('sessionController');
+      if (!payload) {
+        delete pending[pendingId];
+        writePendingModelSelections(pendingRoot, pending);
+        return;
+      }
+      if (!controller || typeof controller.selectModel !== 'function') return;
+      await controller.selectModel({ sessionId: pendingId, ...payload });
+      const fresh = readPendingModelSelections(pendingRoot);
+      if (fresh[pendingId]) {
+        delete fresh[pendingId];
+        writePendingModelSelections(pendingRoot, fresh);
+      }
+      console.log(`[hub-desktop-ui] applied pending model selection on resume: ${pendingId} -> ${payload.provider}/${payload.model}${payload.reasoningEffort ? ' (' + payload.reasoningEffort + ')' : ''}`);
+    } catch (error) {
+      console.warn(`[hub-desktop-ui] pending model selection apply failed: ${String((error && error.message) || error)}`);
     }
   });
 
@@ -2663,6 +2750,138 @@ export function apply(ctx, config = {}) {
         }
       },
     }), 'hub-desktop-ui:/hub/is-running');
+
+    /**
+     * GET /hub/running-count —— 当前正在运行的线数（2026-12-09）。
+     *
+     * 重启按钮的确认文案要说「将影响 N 条活跃线」，N 只能来自 Host：
+     * 客户端 byId 里的 running 是本会话视角（project-room 用它渲染 pill），
+     * 但重启影响的是**整进程**所有线，得问 agents 服务。
+     *
+     * 判据与 /hub/is-running 完全一致（`agent.status === 'running'`），
+     * 只是从「按 id 查一条」换成「数一遍」。
+     */
+    hub.effect(() => server.register({
+      kind: 'exact',
+      path: '/hub/running-count',
+      handler: (req, res) => {
+        const reply = (body) => {
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify(body));
+        };
+        try {
+          const agents = hub.get('agents');
+          const list = agents && typeof agents.list === 'function' ? agents.list() : [];
+          const running = list.filter((a) => a && String(a.status) === 'running').length;
+          reply({ ok: true, running, total: list.length });
+        } catch (error) {
+          reply({ ok: false, running: 0, total: 0, error: String((error && error.message) || error) });
+        }
+      },
+    }), 'hub-desktop-ui:/hub/running-count');
+
+    /**
+     * GET /hub/mem —— Host 内存分解（2026-12-12）。
+     *
+     * 为什么要有这条：DSH Host 的 V8 堆上限被硬编码在 4 GB（spawn 时无法注入
+     * --max-old-space-size），而 WorkingSet 3.8 GB 时还不确定占用来自 V8 堆
+     * 还是堆外（Buffer/ArrayBuffer/外部）。没有分解就只能靠猜。
+     *
+     * 返回 v8.getHeapStatistics() + process.memoryUsage() + 各 service 计数，
+     * 用来判断「是堆里涨」还是「堆外涨」，以及哪个 service 持有大量对象。
+     * 只读诊断，不修改任何状态。
+     */
+    hub.effect(() => server.register({
+      kind: 'exact',
+      path: '/hub/mem',
+      handler: (req, res) => {
+        const reply = (body) => {
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify(body));
+        };
+        try {
+          // v8 是 Node 内置模块；用 getBuiltinModule 拿，避免 ESM 顶层 import 影响打包。
+          const v8mod = process.getBuiltinModule ? process.getBuiltinModule('node:v8') : null;
+          const heapStats = v8mod && typeof v8mod.getHeapStatistics === 'function'
+            ? v8mod.getHeapStatistics() : null;
+          const heapSpaces = v8mod && typeof v8mod.getHeapSpaceStatistics === 'function'
+            ? v8mod.getHeapSpaceStatistics().map((s) => ({
+              name: s.space_name,
+              sizeMB: +(s.space_size / 1048576).toFixed(1),
+              usedMB: +(s.space_used_size / 1048576).toFixed(1),
+            })) : null;
+          const mem = process.memoryUsage();
+          const mb = (n) => +(n / 1048576).toFixed(1);
+
+          // 各 service 的规模（判断谁持有大量对象）
+          const counts = {};
+          try {
+            const agents = hub.get('agents');
+            if (agents && typeof agents.list === 'function') counts.agents = agents.list().length;
+          } catch { /* ignore */ }
+          try {
+            const sessions = hub.get('sessions');
+            if (sessions && typeof sessions.list === 'function') counts.sessions = sessions.list().length;
+          } catch { /* ignore */ }
+          try {
+            const reg = hub.get('workspaceRegistry');
+            if (reg && typeof reg.list === 'function') counts.workspaces = reg.list().length;
+          } catch { /* ignore */ }
+          try {
+            const tools = hub.get('tools');
+            if (tools && typeof tools.definitions === 'function') counts.tools = tools.definitions().length;
+          } catch { /* ignore */ }
+
+          // 堆快照：?snapshot=1 时写 .heapsnapshot 到 dir（默认 D:）。
+          // writeHeapSnapshot 是**同步阻塞**的，会卡住事件循环数十秒 ——
+          // 所以要在**启动早期**（堆还小）调用，否则 3 GB 堆抓快照本身可能 OOM。
+          const url = new URL(req.url || '/', 'http://127.0.0.1');
+          let snapshot = null;
+          if (url.searchParams.get('snapshot') === '1') {
+            try {
+              const dir = url.searchParams.get('dir') || 'D:\\';
+              const file = join(dir, `dsh-heap-${Date.now()}.heapsnapshot`);
+              const before = Date.now();
+              const heapUsedBefore = mb(mem.heapUsed);
+              if (!v8mod || typeof v8mod.writeHeapSnapshot !== 'function') {
+                snapshot = { ok: false, error: 'v8.writeHeapSnapshot 不可用' };
+              } else {
+                v8mod.writeHeapSnapshot(file);
+                const st = statSync(file);
+                snapshot = {
+                  ok: true,
+                  file,
+                  sizeMB: +(st.size / 1048576).toFixed(1),
+                  tookMs: Date.now() - before,
+                  heapUsedBeforeMB: heapUsedBefore,
+                };
+              }
+            } catch (error) {
+              snapshot = { ok: false, error: String((error && error.message) || error) };
+            }
+          }
+
+          reply({
+            ok: true,
+            at: new Date().toISOString(),
+            ...(snapshot === null ? {} : { snapshot }),
+            uptimeSec: Math.round(process.uptime()),
+            rssMB: mb(mem.rss),
+            heapTotalMB: mb(mem.heapTotal),
+            heapUsedMB: mb(mem.heapUsed),
+            externalMB: mb(mem.external),
+            arrayBuffersMB: mb(mem.arrayBuffers),
+            heapLimitMB: heapStats ? mb(heapStats.heap_size_limit) : null,
+            heapLimitPct: heapStats ? +((mem.heapUsed / heapStats.heap_size_limit) * 100).toFixed(1) : null,
+            mallocedMB: heapStats ? mb(heapStats.malloced_memory) : null,
+            heapSpaces,
+            counts,
+          });
+        } catch (error) {
+          reply({ ok: false, error: String((error && error.message) || error) });
+        }
+      },
+    }), 'hub-desktop-ui:/hub/mem');
 
     // GET/POST /hub/queue?project=<名称>：房间待办队列的 Host 侧落盘。
     // 桌面端队列原本只存浏览器 localStorage（client.js loadRoomTodos/saveRoomTodos），
@@ -3069,8 +3288,9 @@ export function apply(ctx, config = {}) {
           const since = Number(url.searchParams.get('since') || 0) || 0;
           // 首屏最多回 4000 条事件（分列只渲染尾部消息，够用又不会把页面顶住）
           const limit = Math.max(1, Math.min(20000, Number(url.searchParams.get('limit') || 4000)));
-          const pool = await readSessionEvents(hub, sessionId);
-          const compact = compactSessionEvents(pool.events);
+        const pool = await readSessionEvents(hub, sessionId);
+        // 2026-12-16：按会话增量精简 + 有界 LRU（1.2s/4s 轮询不再全量重算 → 防堆爆）
+        const compact = compactSessionEventsCached(sessionId, pool.events);
           let events = compact.events;
           if (since > 0) events = events.filter((event) => event.seq > since);
           else if (events.length > limit) events = events.slice(-limit);
@@ -3089,21 +3309,25 @@ export function apply(ctx, config = {}) {
       },
     }), 'hub-desktop-ui:/hub/session-events');
 
-    /** 模型目录里的推理强度档位（全局切换与单会话切换共用）。
-     *  目录形状（sessionController.modelCatalog()）：
-     *    groups[i].models[j].reasoning = { efforts: [{ id, name, description }], defaultEffort }
-     *  规则：① 模型没声明 efforts → 返回空串，**不发 reasoningEffort**（不给假档位）；
+    /** 推理强度档位（全局切换与单会话切换共用）。
+     *  DSH 0.3 适配（2026-12-14）：旧路径 `controller.modelCatalog().groups[].models[].reasoning`
+     *  随 modelCatalog 一起消失。新接口 `llm.resolveModelInfo(provider, model)` 返回
+     *  `LlmResolvedModelInfo`，其中带 `reasoning: { efforts: [{ id, name, description }], defaultEffort }`。
+     *  规则不变：① 模型没声明 efforts → 返回空串，**不发 reasoningEffort**（不给假档位）；
      *        ② 请求的档位不在该模型档位里 → 夹到 defaultEffort，再不行取第一档。
      *  2026-11-12 用户报「这里没办法选模型强度」：侧栏切模型只发 provider/model，强度无处可选。 */
-    const resolveReasoningEffort = async (controller, provider, model, requested) => {
+    const resolveReasoningEffort = async (host, provider, model, requested) => {
       const wanted = String(requested || '').trim();
-      let catalog = null;
-      try { catalog = await controller.modelCatalog(); } catch (error) { catalog = null; }
-      const group = catalog && Array.isArray(catalog.groups)
-        ? catalog.groups.find((item) => item && item.id === provider) : null;
-      const def = group && Array.isArray(group.models)
-        ? group.models.find((item) => item && item.id === model) : null;
-      const reasoning = def && def.reasoning ? def.reasoning : null;
+      let reasoning = null;
+      try {
+        const llm = host.get('llm');
+        if (llm && typeof llm.resolveModelInfo === 'function') {
+          const info = await llm.resolveModelInfo(provider, model, new AbortController().signal);
+          reasoning = info && info.reasoning ? info.reasoning : null;
+        }
+      } catch (error) {
+        reasoning = null; // 取不到档位按"不支持"处理，不阻塞切换
+      }
       const ids = reasoning && Array.isArray(reasoning.efforts)
         ? reasoning.efforts.filter((effort) => effort && effort.id).map((effort) => String(effort.id))
         : [];
@@ -3114,16 +3338,76 @@ export function apply(ctx, config = {}) {
       return { effort: fallback, supported: ids, requested: wanted, clamped: Boolean(wanted) };
     };
 
-    // GET /hub/models：模型目录（给「一键切换模型」下拉用）。
-    hub.effect(() => server.register({
-      kind: 'exact',
-      path: '/hub/models',
-      handler: async (req, res) => {
+  /**
+   * 模型目录（DSH 0.3 适配，2026-12-14）：
+   * 0.3.0-rc.1 起 `sessionController.modelCatalog()` 已被移除（扫 asar 21,414 个文件
+   * 0 命中；对照 `listModels` 命中 24 个文件）。新接口在 llm 服务上：
+   * `listProviders()` 枚举 → 逐个 `listModels(provider)` 取，再拼成前端要的
+   * `groups: [{ id, name, models: [{ id, name }] }]`。
+   */
+ async function modelCatalogCompat(host) {
+  const llm = host.get('llm');
+  if (!llm || typeof llm.listProviders !== 'function') throw new Error('llm.listProviders 不可用');
+  const providers = llm.listProviders() || [];
+  const groups = [];
+  for (const provider of providers) {
+    const id = String((provider && (provider.id ?? provider.name)) || '').trim();
+    if (!id) continue;
+    let models = [];
+    try {
+      models = await llm.listModels(id);
+    } catch {
+      models = []; // 单个 provider 取不到不影响其它
+    }
+    // 2026-12-16：listModels() 只回 {provider,id,name,inputModalities,badge}，**不带 reasoning**。
+    // 推理强度档位在 adapter.resolveModel 里（llm.resolveModelInfo），必须逐个补上，
+    // 否则设置页的强度入口消失（全局切模型的 UI 读 groups[].models[].reasoning.efforts）。
+    const resolved = await Promise.all((models || []).map(async (m) => {
+      const base = { id: String(m && m.id), name: (m && m.name) || String(m && m.id) };
+      if (!base.id || base.id === 'undefined') return null;
+      if (m && m.description) base.description = String(m.description);
+      if (typeof llm.resolveModelInfo === 'function') {
         try {
-          const controller = hub.get('sessionController');
-          const catalog = await controller.modelCatalog();
-          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ ok: true, default: catalog.default, groups: catalog.groups }));
+          const info = await llm.resolveModelInfo(id, base.id, new AbortController().signal);
+          if (info && info.reasoning && Array.isArray(info.reasoning.efforts) && info.reasoning.efforts.length) {
+            base.reasoning = {
+              efforts: info.reasoning.efforts
+                .filter((effort) => effort && effort.id)
+                .map((effort) => ({
+                  id: String(effort.id),
+                  name: String(effort.name || effort.id),
+                  ...(effort.description ? { description: String(effort.description) } : {}),
+                })),
+              ...(info.reasoning.defaultEffort ? { defaultEffort: String(info.reasoning.defaultEffort) } : {}),
+            };
+          }
+          if (info && info.context && Number.isFinite(info.context.contextWindow)) {
+            base.contextWindow = info.context.contextWindow;
+          }
+        } catch { /* 单个模型解析失败就不带档位，不影响目录 */ }
+      }
+      return base;
+    }));
+    const list = resolved.filter(Boolean);
+    if (list.length) groups.push({ id, name: (provider && provider.name) || id, models: list });
+  }
+    let def = null;
+    try {
+      const defaults = host.get('agentDefaultModel');
+      if (defaults && typeof defaults.currentSelection === 'function') def = defaults.currentSelection();
+    } catch { /* 默认模型取不到不影响目录 */ }
+    return { default: def, groups };
+  }
+
+  // GET /hub/models：模型目录（给「一键切换模型」下拉用）。
+  hub.effect(() => server.register({
+    kind: 'exact',
+    path: '/hub/models',
+    handler: async (req, res) => {
+      try {
+        const catalog = await modelCatalogCompat(hub);
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true, default: catalog.default, groups: catalog.groups }));
         } catch (error) {
           res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: false, error: String(error && error.message) }));
@@ -3185,7 +3469,7 @@ export function apply(ctx, config = {}) {
           if (!controller || typeof controller.selectModel !== 'function') {
             return reply({ ok: false, error: 'selectModel 不可用' });
           }
-          const resolved = await resolveReasoningEffort(controller, provider, model, body.reasoningEffort);
+          const resolved = await resolveReasoningEffort(hub, provider, model, body.reasoningEffort);
           const reasoningEffort = resolved.effort;
           await controller.selectModel({
             sessionId, provider, model,
@@ -3225,7 +3509,7 @@ export function apply(ctx, config = {}) {
           if (!provider || !model) return reply({ ok: false, error: '缺 provider/model' });
           const controller = hub.get('sessionController');
           // 强度：请求里给了就按目录校验（不支持的档位夹到该模型默认档），没给就不发字段
-          const resolved = await resolveReasoningEffort(controller, provider, model, body.reasoningEffort);
+          const resolved = await resolveReasoningEffort(hub, provider, model, body.reasoningEffort);
           const reasoningEffort = resolved.effort;
           // —— 2026-10-23 修「全局切换对所有已有对话不生效」——
           // 旧实现枚举用 sessions.list()（只含活会话，冷会话全漏）。
@@ -3303,16 +3587,52 @@ export function apply(ctx, config = {}) {
             return String(current.reasoningEffort || '') !== reasoningEffort;
           });
           const skipped = targets.length - need.length;
+          // ── 2026-12-16 OOM 事故修复（用户：「每次切换全局模型都会出现这个问题」）──
+          // sessionController.selectModel() 第一行是 resolveAgent(sessionId)：冷会话会被
+          // 整段从磁盘恢复成 live Agent。旧代码对 need 里的 113 个会话逐个 selectModel，
+          // 12-16 12:14:08 全局切到 effort=max 后 9 秒 Host 堆爆（exit 134）。
+          // 新策略：只有**已经 live** 的会话直接 selectModel；冷会话写入待应用队列
+          // （.hub/model-pending-selections.json），等它因正常使用被 resume 时由
+          // agent/created 钩子套用——不为了换模型把冷会话历史读进内存。
+          const agentRegistry = hub.get('agents');
+          const liveIds = new Set();
+          try {
+            if (agentRegistry && typeof agentRegistry.list === 'function') {
+              for (const live of agentRegistry.list()) if (live && live.id) liveIds.add(String(live.id));
+            }
+          } catch (error) { /* 拿不到 live 列表就全部走 pending，绝不会硬唤醒 */ }
+          const pendingRoot = hostRoot(hub);
+          const pendingModels = readPendingModelSelections(pendingRoot);
+          const liveNeed = [];
+          let deferred = 0;
+          for (const sessionId of need) {
+            if (liveIds.has(sessionId)) {
+              liveNeed.push(sessionId);
+            } else {
+              // 冷会话：只登记目标选择，不 resume / 不 selectModel
+              pendingModels[sessionId] = {
+                provider, model,
+                ...(reasoningEffort ? { reasoningEffort } : {}),
+                at: Date.now(),
+              };
+              deferred += 1;
+            }
+          }
+          // 已与目标一致（含被幂等短路的）不再留有旧 pending；否则未来 resume 会被旧目标覆盖
+          const stillNeed = new Set(need);
+          for (const sessionId of targets) {
+            if (!stillNeed.has(sessionId) && pendingModels[sessionId]) delete pendingModels[sessionId];
+          }
           modelBulkProgress = {
-            running: true, done: skipped, total: targets.length, switched: 0,
+            running: true, done: skipped + deferred, total: targets.length, switched: 0,
             provider, model, reasoningEffort: reasoningEffort || null,
             startedAt: Date.now(), finishedAt: 0,
-            skipped,
+            skipped, deferred, liveTargets: liveNeed.length,
           };
           const BATCH = 12;
-          for (let start = 0; start < need.length; start += BATCH) {
+          for (let start = 0; start < liveNeed.length; start += BATCH) {
             // eslint-disable-next-line no-await-in-loop
-            await Promise.all(need.slice(start, start + BATCH).map(async (sessionId) => {
+            await Promise.all(liveNeed.slice(start, start + BATCH).map(async (sessionId) => {
               try {
                 await controller.selectModel({
                   sessionId, provider, model,
@@ -3324,12 +3644,16 @@ export function apply(ctx, config = {}) {
                   at: Date.now(),
                   selection: { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}) },
                 });
+                delete pendingModels[sessionId];
               } catch (error) {
                 failures.push(`${sessionId}: ${String(error && error.message)}`);
               }
               modelBulkProgress.done += 1;
               modelBulkProgress.switched = switched;
             }));
+          }
+          try { writePendingModelSelections(pendingRoot, pendingModels); } catch (error) {
+            console.warn(`[hub-desktop-ui] pending model selections write failed: ${String(error)}`);
           }
           let saved = false;
           try {
@@ -3350,6 +3674,8 @@ export function apply(ctx, config = {}) {
           }
           reply({
             ok: true, provider, model, total: targets.length, switched, skipped, saved,
+            // 冷会话不硬唤醒：deferred = 已登记待应用（下次被正常恢复时自动套用）
+            deferred, liveTargets: liveNeed.length,
             // 实际生效的强度（Host 校准后的值）+ 该模型支持的档位，供界面/接口核对
             reasoningEffort: reasoningEffort || null,
             requestedEffort: resolved.requested || null,
@@ -3393,16 +3719,40 @@ export function apply(ctx, config = {}) {
           const prevEffort = prev.reasoningEffort ? String(prev.reasoningEffort) : '';
           let switched = 0;
           const failures = [];
+          // 2026-12-16：同 /hub/switch-model，回滚也只碰 live 会话；冷会话进待应用队列。
+          const rollbackRegistry = hub.get('agents');
+          const rollbackLive = new Set();
+          try {
+            if (rollbackRegistry && typeof rollbackRegistry.list === 'function') {
+              for (const live of rollbackRegistry.list()) if (live && live.id) rollbackLive.add(String(live.id));
+            }
+          } catch (error) { /* 全部走 pending */ }
+          const rollbackRoot = hostRoot(hub);
+          const rollbackPending = readPendingModelSelections(rollbackRoot);
+          let deferred = 0;
           for (const sessionId of data.sessions) {
+            if (!rollbackLive.has(String(sessionId))) {
+              rollbackPending[sessionId] = {
+                provider: prev.provider, model: prev.model,
+                ...(prevEffort ? { reasoningEffort: prevEffort } : {}),
+                at: Date.now(),
+              };
+              deferred += 1;
+              continue;
+            }
             try {
               await controller.selectModel({
                 sessionId, provider: prev.provider, model: prev.model,
                 ...(prevEffort ? { reasoningEffort: prevEffort } : {}),
               });
               switched += 1;
+              delete rollbackPending[sessionId];
             } catch (error) {
               failures.push(`${sessionId}: ${String(error && error.message)}`);
             }
+          }
+          try { writePendingModelSelections(rollbackRoot, rollbackPending); } catch (error) {
+            console.warn(`[hub-desktop-ui] rollback pending write failed: ${String(error)}`);
           }
           try {
             const def = hub.get('agentDefaultModel');
@@ -3416,7 +3766,7 @@ export function apply(ctx, config = {}) {
           reply({
             ok: true, provider: prev.provider, model: prev.model,
             reasoningEffort: prevEffort || null,
-            total: data.sessions.length, switched, failures: failures.slice(0, 10),
+            total: data.sessions.length, switched, deferred, failures: failures.slice(0, 10),
           });
         } catch (error) {
           reply({ ok: false, error: `回滚失败（无备份？）：${String(error && error.message)}` });
@@ -3626,23 +3976,17 @@ export function apply(ctx, config = {}) {
               let failed = 0;
               for (const sid of ids) {
                 // per-session 容错：单个会话读失败不能中断整轮（否则留下半空缓存）。
-                try {
-                  const pool = await readSessionEvents(hub, sid);
-                  const compact = compactSessionEvents(pool.events);
-                  scanned += 1;
-                  const live = list.find((s) => s && String(s.id) === sid);
-                  const titleHere = live ? titleOfRow(live) : '';
-                  for (const event of compact.events) {
-                    // 只认真正的 subagent 工具结果：①事件类型必须是 tool/result
-                    // ②brief 必须以「started subagent <id>」开头——否则助手正文/命令回显里
-                    //   提到该字样会被误判成父（实测首次就错认成"应用开发 · DSH工程师"）。
-                    if (!event || event.type !== 'tool/result') continue;
-                    const brief = event.data && event.data.brief;
-                    if (typeof brief !== 'string') continue;
-                    const m = brief.match(/^started subagent ([0-9a-f-]{8,})/);
-                    if (m && titleHere) store.map.set(m[1], titleHere);
-                  }
-                } catch (error) { failed += 1; }
+                  try {
+                    const pool = await readSessionEvents(hub, sid);
+                    scanned += 1;
+                    const live = list.find((s) => s && String(s.id) === sid);
+                    const titleHere = live ? titleOfRow(live) : '';
+                    // 只认真正的 subagent 工具结果：brief 必须以「started subagent <id>」开头。
+                    // 2026-12-16：不再为整个会话 compactSessionEvents，只对 tool/result 做有界 brief。
+                    if (titleHere) {
+                      for (const childId of collectSubagentStarts(pool.events)) store.map.set(childId, titleHere);
+                    }
+                  } catch (error) { failed += 1; }
               }
               scanDebug = { scanned, failed, found: store.map.size };
             }
@@ -4509,9 +4853,3 @@ export function apply(ctx, config = {}) {
     }
   }
 }
-
-
-
-
-
-

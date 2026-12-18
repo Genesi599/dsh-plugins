@@ -1,6 +1,6 @@
 {
   "name": "dsh-hub-callout",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "description": "把消息里的 GitHub admonition 语法（> [!NOTE] / > [!BOOK] 等）渲染成带彩色标题的提示块。",
   "type": "module",
   "main": "index.js",

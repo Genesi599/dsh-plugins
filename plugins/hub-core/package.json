@@ -1,0 +1,39 @@
+{
+  "name": "dsh-hub-core",
+  "version": "0.1.11",
+  "type": "module",
+  "description": "Shared host-side primitives for the AI-Agent-Hub DSH plugins: repo-root detection, session-title parsing, and session event reading. Nothing here mounts UI or registers tools — every other ai-agent-hub plugin depends on this one.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./title": "./title.js",
+    "./host-root": "./host-root.js",
+    "./session-events": "./session-events.js",
+    "./model-pending": "./model-pending.js"
+  },
+  "files": [
+    "index.js",
+    "title.js",
+    "host-root.js",
+    "session-events.js",
+    "model-pending.js",
+    "board-lanes.js",
+    "README.md",
+    "tasks.js",
+    "runtime.js",
+    "sessions.js",
+    "resume.js",
+    "goal-rebuild.js"
+  ],
+  "engines": {
+    "dsh": ">=0.2.1-rc.1"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "dsh-plugin",
+    "core"
+  ],
+  "license": "MIT"
+}
