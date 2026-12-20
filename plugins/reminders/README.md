@@ -87,6 +87,10 @@ npx dsh-hub-suite@latest
 dsh plugin --profile <profile> list --depth 0
 ```
 
+## PreToolUse 提醒的排队规则
+
+PreToolUse hook 返回的提醒会暂存到该工具调用所属会话，等该会话下一次用户提交时随上下文注入；不会进入其它会话。同一提醒只保留一份，每个会话最多暂存 120,000 字符 / 64 条，超出时丢弃最旧的条目并注明省略数量。这样长时间自主工作的会话不会因每次工具调用反复累积同一份长规范而撑爆上下文。
+
 ## License
 
 MIT

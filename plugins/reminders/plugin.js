@@ -81,7 +81,9 @@ const SCRIPT_ALLOWLIST = Object.freeze([
     "agent_vs_clone_reminder.py",
     "clarify_intent_before_acting.py",
     "pdf_file_lock_check.py",
-    "board_size_compact.py"
+    "single_current_version_guard.py",
+    "board_size_compact.py",
+    "subagent_taskline_guard.py"
 ]);
 
 function textOf(message) {
@@ -118,6 +120,77 @@ export function noticeMessage(text, summary) {
       summary,
     },
   });
+}
+
+/**
+ * PreToolUse 没有直接注入口，提醒只能先排队、等下一次 UserPromptSubmit 一起带入。
+ *
+ * 2026-12-20 事故：原实现用一个模块级数组接所有会话的提醒，且只在带直接用户
+ * prompt 的 pre-step 才清空。长时间自主工作的会话里每次工具调用都重复压入
+ * PPT/绘图等长规范，最后一条普通用户输入把上百万字符的重复提醒一次性塞成一条
+ * user/message，占住上下文且大于压缩保留预算，导致自动压缩反复失败。
+ *
+ * 因此队列必须：① 按 agent 隔离，绝不把 A 会话的工具提醒注入 B 会话；
+ * ② 同一提醒只保留一份；③ 每会话设字符和条目上限，满了先丢最旧的不同提醒。
+ * @param {{maxChars?: number, maxEntries?: number}} [options]
+ */
+export function createPreNoteQueue(options = {}) {
+  const maxChars = Math.max(1, Math.floor(options.maxChars ?? 120000));
+  const maxEntries = Math.max(1, Math.floor(options.maxEntries ?? 64));
+  const queues = new Map();
+
+  const keyOf = (agentId) => typeof agentId === "string" ? agentId.trim() : "";
+
+  function push(agentId, text) {
+    const key = keyOf(agentId);
+    if (!key || typeof text !== "string") return false;
+    let clean = text.trim();
+    if (!clean) return false;
+    if (clean.length > maxChars) clean = `${clean.slice(0, maxChars)}\n…（提醒过长，已截断）`;
+    let queue = queues.get(key);
+    if (!queue) {
+      queue = { notes: new Map(), chars: 0, omitted: 0 };
+      queues.set(key, queue);
+    }
+    if (queue.notes.has(clean)) {
+      queue.notes.set(clean, queue.notes.get(clean) + 1);
+      return true;
+    }
+    while (queue.notes.size > 0 && (queue.chars + clean.length > maxChars || queue.notes.size >= maxEntries)) {
+      const [oldest, count] = queue.notes.entries().next().value;
+      queue.notes.delete(oldest);
+      queue.chars -= oldest.length;
+      queue.omitted += count;
+    }
+    queue.notes.set(clean, 1);
+    queue.chars += clean.length;
+    return true;
+  }
+
+  function drain(agentId) {
+    const key = keyOf(agentId);
+    const queue = queues.get(key);
+    if (!queue) return { text: "", unique: 0, omitted: 0 };
+    queues.delete(key);
+    const notes = [...queue.notes.keys()];
+    let omitted = queue.omitted;
+    for (const count of queue.notes.values()) omitted += count - 1;
+    let text = notes.join("\n\n");
+    if (omitted > 0) text += `\n\n（pre-tool 通道另有 ${omitted} 条重复或较早的提醒已省略。）`;
+    return { text, unique: notes.length, omitted };
+  }
+
+  function clear(agentId) {
+    queues.delete(keyOf(agentId));
+  }
+
+  function stats(agentId) {
+    const queue = queues.get(agentId === undefined ? "" : keyOf(agentId));
+    if (agentId === undefined) return { agents: queues.size };
+    return queue ? { entries: queue.notes.size, chars: queue.chars } : { entries: 0, chars: 0 };
+  }
+
+  return { push, drain, clear, stats };
 }
 
 function minimalChildEnv() {
@@ -359,18 +432,26 @@ function applyInner(ctx, rawConfig = {}) {
   if (PRE_TOOL_SCRIPTS.length > 0) {
     warn(`tools/pre-execute 通道启用 ${PRE_TOOL_SCRIPTS.length} 个脚本：${PRE_TOOL_SCRIPTS.join(", ")}`);
   }
-  const pendingPreNotes = [];
+  const pendingPreNotes = createPreNoteQueue();
+  ctx.on("agent/disposed", ({ agent }) => pendingPreNotes.clear(agent?.id));
 
   ctx.on("tools/pre-execute", async (exec, next) => {
     try {
       const available = PRE_TOOL_SCRIPTS.filter((filename) => byFilename.has(filename));
       const args = exec?.arguments ?? {};
       if (available.length === 0 || !args || Object.keys(args).length === 0) return next();
+      // 2026-12-20：把调用方会话 id 透传给 PreToolUse hook（只读元数据，不含对话正文）。
+      // 原因：工具名/参数不足以判断调用方是不是 hub 任务线成员——内置 subagent 的入参里
+      // 没有项目/成员信息。不传 id 时 hook（如 subagent_taskline_guard）无法定位调用方，
+      // 只能在全局拦或放行之间二选一；透传后可按「该会话是否挂在 .hub/projects/<项目>」精确判定。
+      const callerAgent = exec?.agent;
+      const callerId = callerAgent && callerAgent.id !== undefined ? String(callerAgent.id) : "";
       const payload = {
         hook_event_name: "PreToolUse",
         tool_name: String(exec?.name ?? ""),
         tool_input: args,
         cwd: process.cwd(),
+        ...(callerId ? { _agent_id: callerId } : {}),
       };
       const settled = await Promise.allSettled(
         available.map(async (filename) => {
@@ -389,7 +470,7 @@ function applyInner(ctx, rawConfig = {}) {
         if (result.status !== "fulfilled" || !result.value) continue;
         const value = result.value;
         if (value.deny) denials.push(value.reason || "hook denied this tool call");
-        else if (value.context) pendingPreNotes.push(value.context);
+        else if (value.context) pendingPreNotes.push(callerId, value.context);
       }
       if (denials.length > 0) {
         return { kind: "deny", reason: denials.join("\n\n") };
@@ -413,8 +494,9 @@ function applyInner(ctx, rawConfig = {}) {
     const injections = [];
     const summaries = [];
     // 上一次工具调用前累积的 pre-tool 提醒（PreToolUse 通道没有直接注入口，排队到这里）
-    if (pendingPreNotes.length > 0) {
-      injections.push(pendingPreNotes.splice(0).join("\n\n"));
+    const pending = pendingPreNotes.drain(agent?.id);
+    if (pending.text) {
+      injections.push(pending.text);
       summaries.push("pre-tool");
     }
     if (config.sessionMemory && !sessionMemoryInjected.has(agent) && byFilename.has("session_memory_check.py")) {
