@@ -1333,6 +1333,11 @@ function summarizeMessage(raw) {
       // 现在拆成两个区、各带标题；渲染顺序按用户第二次要求 = **完成未读在上、运行中在下**。
       const runningGroups = runGroups.filter((group) => group.mode === 'running');
       const doneUnreadGroups = runGroups.filter((group) => group.mode === 'done');
+      // 2026-12-21 用户报「运行中的数字跟实际运行的数量对不上」：
+      // pill 按「项目 + 成员」聚合（分身也收在父组下），原先标题直接报
+      // runningGroups.length，只数了成员组，没数组内同时运行的本体与分身。
+      // 标题必须是用户实际看到的运行会话数：本体 + 所有 running 分身；完成未读不算。
+      const runningSessionCount = runningGroups.reduce((sum, group) => sum + group.running.length, 0);
       // 完成未读的组数（决定是否显示「全部已读」按钮）
       const doneGroups = doneUnreadGroups.length;
 
@@ -1927,7 +1932,10 @@ function summarizeMessage(raw) {
               h('div', { className: 'pr-runbar-sec-title' },
                 h('span', { className: 'pr-runbar-sec-dot', title: '有 agent 正在运行' }),
                 h('span', { className: 'pr-runbar-sec-label' }, '运行中'),
-                h('span', { className: 'pr-runbar-sec-count' }, String(runningGroups.length)),
+                h('span', {
+                  className: 'pr-runbar-sec-count',
+                  title: `${runningGroups.length} 个成员组，共 ${runningSessionCount} 个会话正在运行`,
+                }, String(runningSessionCount)),
               ),
               h('div', { className: 'pr-runbar-sec-body' }, runningGroups.map(renderRunPill)),
             )
