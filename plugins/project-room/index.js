@@ -18,6 +18,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync, renameSync, unlinkSync, readdirSync, appendFileSync, rmSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
+import { hostRoot } from 'dsh-hub-core';
 
 export const name = 'project-room';
 
@@ -186,6 +187,27 @@ function writeFileAtomic(path, text) {
     // 极端情况下 rename 失败（跨盘/被占用）→ 直接覆盖，再清理临时文件
     writeFileSync(path, text, 'utf8');
     try { unlinkSync(tmp); } catch { /* ignore */ }
+  }
+}
+
+/**
+ * 2026-12-22：把手动 fork 出的分身登记到 `<hostRoot>/.hub/manual-clones.json`。
+ * hub-desktop-ui 的收尾守卫据此区分「用户手动创建（只转每轮分析摘要，不回收）」与「本体自动创建（照旧自动回收）」。
+ */
+function recordManualClone(hub, childId, info) {
+  try {
+    const file = join(hostRoot(hub), '.hub', 'manual-clones.json');
+    let map = {};
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) map = parsed;
+    } catch { /* 文件不存在或损坏就从空表开始 */ }
+    map[String(childId)] = info;
+    writeFileAtomic(file, JSON.stringify(map, null, 2));
+    return true;
+  } catch (error) {
+    console.warn(`[project-room] record manual clone failed: ${String((error && error.message) || error)}`);
+    return false;
   }
 }
 
@@ -586,6 +608,73 @@ export function apply(ctx, config = {}) {
         }
       }
       json(res, 200, { ok: false, error: lastError || '改名失败' });
+    });
+
+    /**
+     * 8. 创建分身（2026-12-22 用户令：「创建分身的时候应该要带着本体的职责，对话摘要和最近对话历史」）。
+     * POST { sessionId: 本体会话 id, title } → 原生 sessionController.fork（真 fork，不是新建空壳）：
+     * 继承父会话 preset 与到最新已完成轮次为止的全部事件（含压缩摘要 / 约束 / 最近对话）；
+     * fork 会继承父标题，所以紧接着改名；改名失败兜底为「｜未命名fork-<短id>」，再失败就归档，避免同名孤儿。
+     */
+    route('/project-room/fork', async (req, res) => {
+      if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'POST only' }); return; }
+      const payload = await readBody(req);
+      const sourceId = String(payload?.sessionId || '').trim();
+      const title = String(payload?.title || '').trim();
+      if (!sourceId) { json(res, 200, { ok: false, error: '缺少本体 sessionId' }); return; }
+      if (!title) { json(res, 200, { ok: false, error: '标题不能为空' }); return; }
+      const controller = hub.get('sessionController');
+      if (!controller || typeof controller.fork !== 'function') {
+        json(res, 200, { ok: false, error: 'sessionController.fork 不可用（Host 版本过旧）' });
+        return;
+      }
+      let childId = '';
+      let lastError = '';
+      // 与 rename/archive 同理：两种 id 变体都试（本体 id 可能是 session-<uuid> 或裸 uuid）
+      const variants = [sourceId];
+      const stripped = sourceId.replace(/^session-/, '');
+      if (stripped !== sourceId) variants.push(stripped);
+      for (const candidate of variants) {
+        try {
+          const forked = await controller.fork({ sessionId: candidate });
+          childId = forked && forked.sessionId !== undefined ? String(forked.sessionId) : '';
+          if (childId) break;
+          lastError = 'fork 未返回 sessionId';
+        } catch (error) {
+          lastError = String((error && error.message) || error);
+        }
+      }
+      if (!childId) { json(res, 200, { ok: false, error: `fork 本体会话失败：${lastError || '未知'}` }); return; }
+      try {
+        await controller.rename({ sessionId: childId, title });
+        recordManualClone(hub, childId, { title, parentSessionId: sourceId, createdAt: Date.now(), via: 'project-room-sidebar' });
+        json(res, 200, { ok: true, sessionId: childId, title, origin: 'fork' });
+      } catch (renameError) {
+        const shortId = String(childId).slice(-6);
+        const fallbackTitle = `${title}｜未命名fork-${shortId}`;
+        let salvaged = false;
+        try {
+          await controller.rename({ sessionId: childId, title: fallbackTitle });
+          salvaged = true;
+        } catch { /* 兜底改名也失败 → 归档 */ }
+        if (salvaged) {
+          recordManualClone(hub, childId, { title: fallbackTitle, parentSessionId: sourceId, createdAt: Date.now(), via: 'project-room-sidebar' });
+        }
+        if (!salvaged) {
+          try {
+            const registry = hub.get('workspaceRegistry');
+            if (registry && typeof registry.archiveSession === 'function') {
+              await registry.archiveSession(childId, { stopActivity: true });
+            }
+          } catch { /* 归档失败别盖原始错误 */ }
+        }
+        json(res, 200, {
+          ok: false,
+          error: `分身已 fork，但改名失败：${String((renameError && renameError.message) || renameError)}`
+            + (salvaged ? `（已兜底改名为「${fallbackTitle}」）` : '（已归档该会话，避免留下同名孤儿）'),
+          ...(salvaged ? { sessionId: childId, title: fallbackTitle } : {}),
+        });
+      }
     });
 
     console.log(`[project-room] Host 半已就绪，房间根目录 = ${roomRoot(config, hub)}`);

@@ -354,6 +354,11 @@ window.__ModuleLoader__.load({
   background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: calc((12px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); cursor: pointer;
 }
 .pr-menu-item:hover { background: var(--dsw-alias-bg-layer-1); }
+.pr-menu-head {
+  padding: 4px 8px 5px; margin-bottom: 3px; border-bottom: 1px solid var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-secondary); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: calc((10.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1));
+}
 .pr-menu-msg { padding: 4px 8px; font-size: calc((10.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); color: var(--dsw-alias-label-secondary); }
 .pr-modal { position: fixed; inset: 0; z-index: 1001; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.45); }
 .pr-modal-box { width: min(420px, 88vw); padding: 14px; border-radius: 10px; background-color: #141a1b; background-image: linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base)); border: 1px solid var(--dsw-alias-border-l2); box-shadow: 0 18px 48px rgba(0,0,0,.5); }
@@ -777,7 +782,13 @@ function summarizeMessage(raw) {
       const [showLoose, setShowLoose] = React.useState(() => Boolean(loadJson('projectRoom.showLoose', false)));
       const [clearArmed, setClearArmed] = React.useState(false);
       const [clearMsg, setClearMsg] = React.useState('');
-      const [menu, setMenu] = React.useState(null);        // { id, name, x, y }
+      const [menu, setMenu] = React.useState(null);        // { kind:'agent'|'clone', id, name, base, project, fullTitle, x, y }
+      // 2026-12-22：右键本体芯片 → 创建分身…（2026-11-02 用户要求的手动管理分身，
+      // 原先只在 hub-desktop-ui 的旧侧栏里有；现在侧栏由本插件渲染，菜单得跟着补上）
+      const [spawnPrompt, setSpawnPrompt] = React.useState(null); // { project, parent, base } | null
+      const [spawnText, setSpawnText] = React.useState('');
+      const [spawnBusy, setSpawnBusy] = React.useState(false);
+      const [spawnMsg, setSpawnMsg] = React.useState('');
       // 点空白处关闭右键菜单（菜单自身 onMouseDown 已阻止冒泡）
       React.useEffect(() => {
         if (!menu) return undefined;
@@ -1086,6 +1097,12 @@ function summarizeMessage(raw) {
       // （标题「<项目> · <成员>｜副手」，早已不用于新分身）。DSH 没有删除会话的 API，
       // 所以这里在**渲染层**把它们滤掉——不再出现在侧栏/快捷栏，也不再占用 +N 计数。
       if (/｜副手$/.test(String(member || '').trim())) continue;
+      // 2026-12-24 用户报「为啥这么多旧壳啊」：自动换壳把退役会话改名为
+      // 「<项目> · <成员>（旧壳 MM-DD）」留作历史，但这些旧会话没有像普通
+      // 归档项一样被 archivedSessionIds 覆盖（或在 DSH 里归档失败），于是
+      // project-room 把它们当成同名成员重复列出来。保留会话数据，仅在渲染层
+      // 隐藏带「（旧壳 日期）」退休标记的条目；正常成员、正式分身不受影响。
+      if (/[（(]\s*旧壳(?:\s+\d{1,4}-\d{1,2}(?:-\d{1,2})?)?\s*[）)]\s*$/u.test(String(member || '').trim())) continue;
           if (!map.has(project)) map.set(project, []);
           map.get(project).push({
             id,
@@ -1297,13 +1314,13 @@ function summarizeMessage(raw) {
         }
         const buckets = new Map();
         for (const item of all) {
-          // 分身且有父会话 → 归父组；否则自成一组
-          let key = `${item.project}\u0000${item.base}`;
-          let groupName = item.base;
-          if (item.isClone) {
-            const hasParent = (groups.get(item.project) || []).some((m) => !m.isClone && m.base === item.base);
-            if (!hasParent) { key = `${item.project}\u0000${item.name}`; groupName = item.name; }
-          }
+          // 2026-12-24 用户报「这几个分身怎么变成独立的 agent 了」：分身必须始终按
+          // 「项目 + 父名(item.base)」聚合。本体归档/不可见后，原实现把孤儿分身改成
+          // 以完整分身名自成一组，结果每个分身都被当成独立 pill；而它自己又满足
+          // isClone → 被塞进本组 clones，于是渲染成「分身名 +1」再挂一条自己当子行。
+          // 本体不在只影响点击 pill 能否打开本体；绝不影响分身仍属于那个父名。
+          const key = `${item.project}\u0000${item.base}`;
+          const groupName = item.base;
           let bucket = buckets.get(key);
           if (!bucket) {
             bucket = { key, project: item.project, name: groupName, running: [], done: [], clones: [] };
@@ -1457,6 +1474,17 @@ function summarizeMessage(raw) {
               'data-session-id': String(clone.id),
           key: `run-clone-${clone.id}`,
           title: clone.name,
+          onContextMenu: (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const sess = byId[clone.id] || {};
+            setMenu({
+              kind: 'clone',
+              id: clone.id, name: clone.name, base: clone.base, project: clone.project,
+              fullTitle: sess.displayTitle || sess.title || clone.name,
+              x: event.clientX, y: event.clientY,
+            });
+          },
           onClick: (event) => {
             event.stopPropagation();
             roomBus.close();
@@ -1542,9 +1570,10 @@ function summarizeMessage(raw) {
         }
       };
 
-      /** 右键菜单：改名 / 归档 / 复制 sessionId / 复制标题 */
+      /** 右键菜单：本体 → 改名 / 归档 / 创建分身… / 复制；分身 → 回收分身（完整回收）/ 复制 */
       const renderMenu = () => {
         if (!menu) return null;
+        const isClone = menu.kind === 'clone';
         const close = () => { setMenu(null); setMenuMsg(''); };
         const copy = async (text, label) => {
           try {
@@ -1554,15 +1583,62 @@ function summarizeMessage(raw) {
             setMenuMsg('复制失败（剪贴板不可用）');
           }
         };
-        return h('div', {
+        // 回收分身（2026-12-22）：走 hub-desktop-ui 的 /hub/session-action（带 fullTitle）——
+        // 停运行 + 归档 + 清分身头像注册表 + 生成交接档案 + 通知父 agent，与 hub-desktop-ui 旧侧栏同一套动作。
+        const recycleClone = async () => {
+          setMenuMsg('回收中…');
+          const fullTitle = menu.fullTitle || menu.name || '';
+          try {
+            const res = await fetch('/hub/session-action', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ sessionId: menu.id, action: 'archive', fullTitle }),
+            });
+            let data = null;
+            try { data = await res.json(); } catch { data = null; }
+            if (data && data.ok) { setMenuMsg('已回收（可恢复；交接档案已生成并通知父 agent）'); return; }
+            if (res.status === 404 || res.status === 405) {
+              // hub-desktop-ui 路由不可用时的兜底：只归档，不生成交接档案
+              const r2 = await fetch(`${API}/archive`, {
+                method: 'POST', headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ sessionIds: [menu.id] }),
+              });
+              const d2 = await r2.json().catch(() => null);
+              if (d2 && d2.ok && d2.archived) { setMenuMsg('已归档（完整回收不可用：没有生成交接档案）'); return; }
+              setMenuMsg(`回收失败：${(d2 && d2.error) || '未知'}`.slice(0, 90));
+              return;
+            }
+            setMenuMsg(`回收失败：${(data && data.error) || res.status}`.slice(0, 90));
+          } catch (error) {
+            setMenuMsg(`回收失败：${String((error && error.message) || error)}`.slice(0, 90));
+          }
+        };
+        const openSpawn = () => {
+          if (!menu.project || !menu.base) return;
+          setSpawnText('');
+          setSpawnMsg('');
+          setSpawnBusy(false);
+          setSpawnPrompt({ project: menu.project, parent: menu.name || menu.base, sourceSessionId: menu.id });
+          close();
+        };
+        const head = h('div', { className: 'pr-menu-head' }, isClone ? menu.name : `${menu.project || ''} · ${menu.name}`);
+        const common = {
           className: 'pr-menu',
           onMouseDown: (event) => event.stopPropagation(),
           style: { left: `${menu.x}px`, top: `${menu.y}px` },
           onClick: (event) => event.stopPropagation(),
           onContextMenu: (event) => { event.preventDefault(); event.stopPropagation(); },
-        },
-        h('button', { className: 'pr-menu-item', onClick: () => { setRenaming({ id: menu.id, value: menu.name }); close(); } }, '改名…'),
-        h('button', {
+        };
+        if (isClone) {
+          return h('div', common,
+            head,
+            h('button', { className: 'pr-menu-item', onClick: (event) => { event.stopPropagation(); recycleClone(); } }, '回收分身（归档，可恢复）'),
+            h('button', { className: 'pr-menu-item', onClick: (event) => { event.stopPropagation(); copy(menu.id, ' sessionId'); } }, '复制 sessionId'),
+            h('button', { className: 'pr-menu-item', onClick: (event) => { event.stopPropagation(); copy(menu.name, '分身名'); } }, '复制分身名'),
+            h('button', { className: 'pr-menu-item', onClick: (event) => { event.stopPropagation(); close(); } }, '关闭'),
+            menuMsg ? h('div', { className: 'pr-menu-msg' }, menuMsg) : null,
+          );
+        }
+        const archiveBtn = h('button', {
           className: 'pr-menu-item',
           onClick: async () => {
             setMenuMsg('归档中…');
@@ -1587,11 +1663,16 @@ function summarizeMessage(raw) {
               setMenuMsg(`失败：${String((error && error.message) || error)}（已隐藏）`.slice(0, 90));
             }
           },
-        }, '归档这个会话'),
-        h('button', { className: 'pr-menu-item', onClick: () => { copy(menu.id, ' sessionId'); } }, '复制 sessionId'),
-        h('button', { className: 'pr-menu-item', onClick: () => { copy(menu.name, '标题'); } }, '复制标题'),
-        h('button', { className: 'pr-menu-item', onClick: close }, '关闭'),
-        menuMsg ? h('div', { className: 'pr-menu-msg' }, menuMsg) : null,
+        }, '归档这个会话');
+        return h('div', common,
+          head,
+          h('button', { className: 'pr-menu-item', onClick: () => { setRenaming({ id: menu.id, value: menu.name }); close(); } }, '改名…'),
+          archiveBtn,
+          menu.project ? h('button', { className: 'pr-menu-item', onClick: (event) => { event.stopPropagation(); openSpawn(); } }, '创建分身…') : null,
+          h('button', { className: 'pr-menu-item', onClick: () => { copy(menu.id, ' sessionId'); } }, '复制 sessionId'),
+          h('button', { className: 'pr-menu-item', onClick: () => { copy(menu.name, '标题'); } }, '复制标题'),
+          h('button', { className: 'pr-menu-item', onClick: close }, '关闭'),
+          menuMsg ? h('div', { className: 'pr-menu-msg' }, menuMsg) : null,
         );
       };
 
@@ -1900,9 +1981,74 @@ function summarizeMessage(raw) {
         );
       };
 
+      /**
+       * 创建分身弹窗（右键本体芯片 → 创建分身…）：
+       * 2026-12-22 用户令「创建分身要带着本体的职责、对话摘要和最近对话历史」→ 走 Host `/project-room/fork`
+       * （原生 sessionController.fork = 真 fork，继承父会话 preset 与到最新已完成轮次为止的全部事件/摘要），
+       * 再命名 `项目 · 父名｜短语` 并打开；不再新建空壳会话。
+       */
+      const renderSpawn = () => {
+        if (!spawnPrompt) return null;
+        const submit = async () => {
+          const ctx = spawnPrompt || {};
+          const short = String(spawnText || '').trim();
+          if (!ctx.project || !ctx.parent) return;
+          if (!short) { setSpawnMsg('请先填分身任务短语'); return; }
+          if (short.includes('｜')) { setSpawnMsg('任务短语里不要再带「｜」'); return; }
+          if (!ctx.sourceSessionId) { setSpawnMsg('找不到本体会话 id'); return; }
+          setSpawnBusy(true);
+          setSpawnMsg('正在 fork 本体会话…');
+          try {
+            const title = `${ctx.project} · ${ctx.parent}｜${short}`;
+            const res = await fetch(`${API}/fork`, {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ sessionId: ctx.sourceSessionId, title }),
+            });
+            let data = null;
+            try { data = await res.json(); } catch { data = null; }
+            if (!res.ok || !data || data.ok === false) {
+              const why = (data && data.error) ? data.error : `HTTP ${res.status}`;
+              const extra = data && data.sessionId ? `；已建好的副本标题：${data.title}` : '';
+              setSpawnBusy(false);
+              setSpawnMsg(`创建分身失败：${why}${extra}`);
+              return;
+            }
+            openSessionById(data.sessionId);
+            setSpawnPrompt(null);
+            setSpawnText('');
+            setSpawnMsg('');
+            setSpawnBusy(false);
+          } catch (error) {
+            setSpawnBusy(false);
+            setSpawnMsg(`失败：${String((error && error.message) || error)}`);
+          }
+        };
+        return h('div', { className: 'pr-modal', onClick: () => (spawnBusy ? null : setSpawnPrompt(null)) },
+          h('div', { className: 'pr-modal-box', onClick: (event) => event.stopPropagation() },
+            h('div', { className: 'pr-modal-title' }, `为 ${spawnPrompt.project} · ${spawnPrompt.parent} 创建分身`),
+            h('input', {
+              className: 'pr-modal-input',
+              placeholder: '任务短语（如：切换提速）',
+              value: spawnText,
+              autoFocus: true,
+              disabled: spawnBusy,
+              onChange: (event) => { setSpawnText(event.target.value); setSpawnMsg(''); },
+              onKeyDown: (event) => { if (event.key === 'Enter') submit(); if (event.key === 'Escape') setSpawnPrompt(null); },
+            }),
+            h('div', { className: 'pr-hint', style: { marginTop: '6px' } }, `会 fork 本体会话：继承它的职责、对话摘要与已完成的历史对话；命名：${spawnPrompt.project} · ${spawnPrompt.parent}｜<短语>`),
+            spawnMsg ? h('div', { className: 'pr-hint' }, spawnMsg) : null,
+            h('div', { className: 'pr-modal-actions' },
+              h('button', { className: 'pr-btn', onClick: () => setSpawnPrompt(null), disabled: spawnBusy }, '取消'),
+              h('button', { className: 'pr-btn primary', onClick: submit, disabled: spawnBusy }, spawnBusy ? '创建中…' : '创建'),
+            ),
+          ),
+        );
+      };
+
       return h('div', { className: 'pr-root' },
         renderMenu(),
         renderRename(),
+        renderSpawn(),
         renderNewProject(),
         renderSettings(),
         h('div', { className: 'pr-runbar' },
@@ -2048,7 +2194,13 @@ function summarizeMessage(raw) {
                       onContextMenu: (event) => {
                         event.preventDefault();
                         event.stopPropagation();
-                        setMenu({ id: m.id, name: m.name, x: event.clientX, y: event.clientY });
+                        const sess = byId[m.id] || {};
+                        setMenu({
+                          kind: m.isClone ? 'clone' : 'agent',
+                          id: m.id, name: m.name, base: m.base, project: m.project,
+                          fullTitle: sess.displayTitle || sess.title || m.name,
+                          x: event.clientX, y: event.clientY,
+                        });
                       },
                       onDoubleClick: (event) => {
                         event.stopPropagation();
@@ -2112,6 +2264,17 @@ function summarizeMessage(raw) {
               'data-active': String(cursorSessionId || '') === String(c.id) ? '1' : '0',
               'data-session-id': String(c.id),
                           title: `${c.name} · ${c.running ? '运行中' : '空闲'}`,
+                          onContextMenu: (event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const sess = byId[c.id] || {};
+                            setMenu({
+                              kind: 'clone',
+                              id: c.id, name: c.name, base: c.base, project: c.project,
+                              fullTitle: sess.displayTitle || sess.title || c.name,
+                              x: event.clientX, y: event.clientY,
+                            });
+                          },
                           onClick: (event) => {
                             event.stopPropagation();
                             roomBus.close();

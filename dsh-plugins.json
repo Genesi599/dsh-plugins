@@ -1,5 +1,5 @@
 {
-  "exportedAt": "2026-12-21T02:08:40.613Z",
+  "exportedAt": "2026-12-24T03:13:13.246Z",
   "plugins": [
     {
       "dir": "hub-desktop-ui",
@@ -11,7 +11,7 @@
     {
       "dir": "project-room",
       "name": "dsh-project-room",
-      "version": "0.2.17",
+      "version": "0.2.18",
       "description": "Project rooms for DeepSeek Harness: group sessions into projects, see per-project runtime, and open a room with a shared board, task list, todo queue and message delivery to member sessions.",
       "files": 8
     },
