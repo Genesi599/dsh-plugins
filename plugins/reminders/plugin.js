@@ -15,6 +15,7 @@ const SCRIPT_ALLOWLIST = Object.freeze([
     "memory_update_reminder.py",
     "drawing_standards_check.py",
     "drawing_yh_template_required.py",
+    "figure_template_attribution_guard.py",
     "fork_prompt_reminder.py",
     "imitate_figure_reminder.py",
     "image_host_reminder.py",
@@ -55,6 +56,7 @@ const SCRIPT_ALLOWLIST = Object.freeze([
     "question_difficulty_priority_reminder.py",
     "ppt_flow_standard_reminder.py",
     "hpc_compute_node_only_reminder.py",
+    "cluster_vpn_connection_guide.py",
     "paper_format_standard_reminder.py",
     "literature_zotero_manage_reminder.py",
     "hooks_registry_gate.py",
@@ -83,7 +85,9 @@ const SCRIPT_ALLOWLIST = Object.freeze([
     "pdf_file_lock_check.py",
     "single_current_version_guard.py",
     "board_size_compact.py",
-    "subagent_taskline_guard.py"
+    "subagent_taskline_guard.py",
+    "no_project_files_in_hub.py",
+    "figure_assembly_standard_guard.py"
 ]);
 
 function textOf(message) {
@@ -249,6 +253,15 @@ export function parseHookResponse(stdout) {
       ? (hso.permissionDecisionReason ?? data?.reason)
       : undefined,
   };
+}
+
+/**
+ * runHook resolves the parsed response `{context, deny, reason}`. Consumers that
+ * aggregate reminder text must push `response.context` (a string), never the
+ * wrapper response itself: Array.join() would turn it into "[object Object]".
+ */
+export function hookContextText(response) {
+  return response && typeof response.context === "string" ? response.context.trim() : "";
 }
 
 export function runHook(config, script, payload, signal) {
@@ -513,13 +526,20 @@ function applyInner(ctx, rawConfig = {}) {
       }
     }
 
-    const payload = { hook_event_name: "UserPromptSubmit", prompt, cwd: process.cwd(), _agent_source: "dsh" };
+    const payload = {
+      hook_event_name: "UserPromptSubmit",
+      prompt,
+      cwd: process.cwd(),
+      _agent_source: "dsh",
+      // 2026-12-22：让 hook 能识别当前会话是否用户手动创建的分身（taskline_upkeep_reminder.py 用）。
+      session_id: String(agent?.id || ""),
+    };
     const settled = await Promise.allSettled(
       scripts
         .filter(({ filename }) => filename !== "session_memory_check.py")
         .map(async ({ filename, script }) => {
           try {
-            return { filename, context: await runHook(config, script, JSON.stringify(payload), signal) };
+            return { filename, context: hookContextText(await runHook(config, script, JSON.stringify(payload), signal)) };
           } catch (error) {
             recordHookFailure(filename, error);
             throw error;

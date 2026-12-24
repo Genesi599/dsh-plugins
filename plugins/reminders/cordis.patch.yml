@@ -9,6 +9,7 @@
           - report_navigation_reminder.py
           - hpc_parallel_check.py
           - hpc_compute_node_only_reminder.py
+          - cluster_vpn_connection_guide.py
           - server_data_provenance_reminder.py
           - memory_update_reminder.py
           - drawing_standards_check.py

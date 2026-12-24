@@ -1,5 +1,5 @@
 {
-  "exportedAt": "2026-12-24T03:13:13.246Z",
+  "exportedAt": "2026-12-24T11:08:12.461Z",
   "plugins": [
     {
       "dir": "hub-desktop-ui",
@@ -32,7 +32,7 @@
     {
       "dir": "reminders",
       "name": "dsh-hub-reminders",
-      "version": "0.1.14",
+      "version": "0.1.15",
       "description": "DSH 会话 hook 注入：按白名单运行仓库 hooks/*.py，并把提醒文本注入每一轮（开工自检 / 测试清理 / 实事求是等）",
       "files": 5
     },
