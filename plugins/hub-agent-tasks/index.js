@@ -844,6 +844,27 @@ export function registerAgentTools({ hub, register, deps = {} }) {
         } catch (error) { /* 冷会话兜底失败 → 走原报错 */ }
       }
       if (!sessionId) return { ok: false, error: '找不到这个会话' };
+      // 2026-12-22 用户令：用户从侧栏手动创建的分身只每轮给本体分析摘要，不要本体回收——由用户手动回收。
+      // 这里硬拦 taskline_archive（本体/分身/管理者调用都拒；用户从侧栏「回收分身」走 /hub/session-action，不受影响）。
+      if (!args.restore) {
+        try {
+          const manualFile = join(hostRoot(hub), '.hub', 'manual-clones.json');
+          if (existsSync(manualFile)) {
+            const manualMap = JSON.parse(readFileSync(manualFile, 'utf8')) || {};
+            const bareId = String(sessionId).replace(/^session-/, '');
+            const manual = manualMap && typeof manualMap === 'object' && !Array.isArray(manualMap)
+              ? (manualMap[sessionId] || manualMap[bareId] || manualMap[`session-${bareId}`])
+              : null;
+            if (manual) {
+              return {
+                ok: false,
+                refused: true,
+                error: `「${targetTitle || sessionId}」是用户手动创建的分身：只每轮给本体分析摘要，不要自动回收——用户会从侧栏手动回收（2026-12-22 用户令）。`,
+              };
+            }
+          }
+        } catch { /* 标记文件读不到就不挡其它归档 */ }
+      }
       if (!registry) return { ok: false, error: 'workspaceRegistry 不可用' };
       // 2026-10-29 用户令「成员可自建分身并回收」——成员侧护栏：成员只能归档/恢复
       // 「<本项目> · <本人父名>｜…」的分身；他人线 / 本体 / 常驻线一律拒（仍走管理者）。

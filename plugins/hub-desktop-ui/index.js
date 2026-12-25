@@ -19,6 +19,7 @@ import { collectEvents, writeCloneHandoff } from 'dsh-clone-handoff';
 // 2026-11-10 拆包：agent_message 等工具逐步搬进 dsh-agent-tasks
 import { registerAgentTools, recallMemory } from 'dsh-agent-tasks';
 import { registerAutoShellRotation } from './lib/shell-rotation-runtime.js';
+import { manualCloneOf, manualCloneRoundSummary, manualCloneAnalysisText } from './lib/manual-clone.js';
 // 2026-11-09 拆包：session-events 已归入 dsh-hub-core
 import {
   compactSessionEventsCached,
@@ -701,7 +702,7 @@ export async function enforceSessionNamingOne(ctx, rawId, registeredIds) {
         return '';
       } finally {
         try {
-          const dispose = observation && observation[Symbol.asyncDispose];
+          const dispose = observation && (observation[Symbol.asyncDispose] || observation[Symbol.dispose]);
           if (typeof dispose === 'function') await dispose.call(observation);
         } catch { /* 释放失败不影响 */ }
       }
@@ -729,7 +730,7 @@ export async function enforceSessionNamingOne(ctx, rawId, registeredIds) {
       return 'skipped';
     } finally {
       try {
-        const dispose = observation && observation[Symbol.asyncDispose];
+        const dispose = observation && (observation[Symbol.asyncDispose] || observation[Symbol.dispose]);
         if (typeof dispose === 'function') await dispose.call(observation);
       } catch { /* 释放失败不影响 */ }
     }
@@ -996,7 +997,11 @@ export function hostRoot(hub) {
     const registry = hub.get('workspaceRegistry');
     const list = registry && typeof registry.list === 'function' ? registry.list() : [];
     const paths = (list || []).map((workspace) => workspace && workspace.path).filter(Boolean);
-    const hit = paths.find((path) => existsSync(join(path, '.hub', 'projects')) && existsSync(join(path, '.git')));
+    // 2026-12-19：同 hub-core/host-root.js —— 优先带 hub 插件源码的仓库（AI-Agent-Hub），
+    // 避免 profile 安装副本不走 PLUGIN_REPO_ROOT 时落到 registry 第一个工作区 scifork-bone。
+    const candidates = paths.filter((path) => existsSync(join(path, '.hub', 'projects')) && existsSync(join(path, '.git')));
+    const ownsHubPlugins = (path) => existsSync(join(path, 'dsh', 'plugins', 'hub-core')) || existsSync(join(path, 'dsh', 'plugins', 'hub-sync-bridge'));
+    const hit = candidates.find(ownsHubPlugins) || candidates[0];
     if (hit) return hit;
     const first = paths[0];
     if (first) return first;
@@ -1804,6 +1809,17 @@ export function apply(ctx, config = {}) {
       const text = isManager ? (isFirstStep ? managerProtocol(project) : '') : memberProtocol(project, role);
       const messages = [...decision.messages];
       if (text) messages.push(noticeMessage(text));
+      // 2026-12-22 用户令：手动创建的分身只每轮给本体分析摘要，不要请本体回收（用户手动回收）。
+      // 自动创建的分身（taskline_create / 分诊）不走这里，沿用原交接+自动回收规则。
+      if (!isManager && manualCloneOf(hostRoot(ctx), agent.id)) {
+        messages.push(noticeMessage(
+          `【手动分身 · 2026-12-22 用户令】你是用户从侧栏手动创建的分身「${title}」。本条优先于上面通用的「交接摘要 / 回收」条款：\n`
+          + '- 不要调用 taskline_archive，也不要请本体回收你；用户会手动回收。\n'
+          + '- 每轮正常完成你的工作即可：本轮结束时插件会自动把你的最终回复要点作为「分析摘要」转给本体；不需要另发交接摘要或回收请求。\n'
+          + '- 需要同步重要发现时仍可直接用 agent_message / send_message 告诉本体。',
+          'manual-clone',
+        ));
+      }
       // 管理者每次「有新输入」都附一张实时成员状态面板（2026-10-26 用户令：派活前查状态要机制化）。
       // 面板必须作为**独立消息**注入——拼在 managerProtocol（约 8k 字）末尾时会被丢。
       if (isManager && (isFirstStep || hasIncoming)) {
@@ -2047,6 +2063,7 @@ export function apply(ctx, config = {}) {
   // 关掉：profile 里 config.enforceCloneHandoff: false。
   const cloneGuardReminders = new Map();  // sessionId -> 已提醒次数
   const cloneGuardNotified = new Set();   // `${sessionId}:${kind}` 去重
+  const manualCloneNotified = new Map();  // 手动分身 sessionId -> 已转发摘要的本轮 signature
   const CLONE_GUARD_MAX_REMINDERS = 2;
   // 2026-11-11 修：`subagentParentCache` 原本在本文件声明，2026-11-10 拆包时随代码搬进了
   // `dsh-clone-handoff`（那边只是搬运残留、从未被引用），而本文件的 `/hub/session-subagent`
@@ -2072,6 +2089,18 @@ export function apply(ctx, config = {}) {
       const session = sessions && typeof sessions.get === 'function' ? sessions.get(agent.id) : undefined;
       if (!session) return;
       const events = await collectEvents(ctx, session, agent.id);
+      // 2026-12-22 用户令：手动创建的分身不走「交接摘要→请本体回收」自动回收链；
+      // 每轮结束只把本轮最终回复的要点作为分析摘要自动转给本体，并明确告诉本体不要回收（用户手动回收）。
+      if (manualCloneOf(hostRoot(ctx), agent.id)) {
+        const { text: lastText, signature } = manualCloneRoundSummary(events);
+        if (!signature) return;
+        if (manualCloneNotified.get(agent.id) === signature) return;
+        manualCloneNotified.set(agent.id, signature);
+        const sent = await notifyCloneParent(project, parentName, manualCloneAnalysisText(title, lastText));
+        if (sent) console.log(`[hub-desktop-ui] manual clone analysis summary sent to parent: ${title}`);
+        else manualCloneNotified.delete(agent.id);
+        return;
+      }
       const { handedOff } = cloneHandoffEvidence(events);
 
       if (handedOff) {
