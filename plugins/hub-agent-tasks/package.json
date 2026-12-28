@@ -1,12 +1,13 @@
 {
   "name": "dsh-agent-tasks",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "module",
   "description": "Task-line and agent-messaging tools for AI-Agent-Hub DSH projects: taskline_create/prompt/list/messages/archive/rename/waits, agent_message, routing_put, resume_session, plus the project-manager protocol injection.",
   "main": "index.js",
   "files": [
     "index.js",
     "rebind.js",
+    "clone-delivery.js",
     "memory-recall.js",
     "recall-aliases.json",
     "README.md"

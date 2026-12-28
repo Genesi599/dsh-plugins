@@ -1,10 +1,10 @@
 {
-  "exportedAt": "2026-12-28T07:55:32.665Z",
+  "exportedAt": "2026-12-28T13:44:10.466Z",
   "plugins": [
     {
       "dir": "hub-desktop-ui",
       "name": "dsh-hub-desktop-ui",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "description": "Compact DSH front-end: sidebar status card, project and task-line integration, in-session group chat room, and a guided new-project dialog. Follows the DSH theme as-is.",
       "files": 15
     },
@@ -88,16 +88,16 @@
     {
       "dir": "hub-queue-triage",
       "name": "dsh-queue-triage",
-      "version": "0.1.7",
-      "description": "Queue triage for AI-Agent-Hub DSH projects: when a message arrives at a running session, a one-shot triage clone decides whether to steer it into the running turn, open a new task line, or ignore it.",
-      "files": 3
+      "version": "0.1.8",
+      "description": "Queue triage for AI-Agent-Hub DSH projects: when a message arrives at a running persistent member line, a one-shot triage clone decides whether to steer it into the running turn, open a new task line, or ignore it. Messages addressed to a clone itself go straight to that clone as steer input.",
+      "files": 4
     },
     {
       "dir": "hub-agent-tasks",
       "name": "dsh-agent-tasks",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "description": "Task-line and agent-messaging tools for AI-Agent-Hub DSH projects: taskline_create/prompt/list/messages/archive/rename/waits, agent_message, routing_put, resume_session, plus the project-manager protocol injection.",
-      "files": 5
+      "files": 6
     },
     {
       "dir": "hub-sync-bridge",

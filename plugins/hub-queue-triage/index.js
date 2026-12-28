@@ -33,6 +33,7 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSyn
 import { dirname, join } from 'node:path';
 
 import { collectEvents, writeCloneHandoff } from 'dsh-clone-handoff';
+import { shouldSteerCloneMessage } from './clone-delivery.js';
 import {
   QUEUE_TRIAGE_TAG,
   isQueueTriageTitle,
@@ -1014,6 +1015,27 @@ export function createQueueTriage({ hub, ctx, state = {}, deps = {} }) {
         triageLog(`SKIP(self-steer) session=${id} from=${fromAgent ? `agent(${senderTitle || '?'})` : 'user'}`);
         return;
       }
+      // 2026-12-28 用户令：给分身发的消息直接 steer 进它的对话，不需要分诊。
+      // 其它 agent 的 agent_message 本来就以 steer 原生送达 → 放行，不另转发以免重复。
+      // 真人从输入框发给运行中分身的消息默认排队 → 摘出队列并改走 steer。
+      if (shouldSteerCloneMessage({ title, fromAgent })) {
+        if (!messageId) return;
+        if (alreadyTriaged(messageId)) { triageLog(`SKIP(dup) id=${messageId} session=${id}`); return; }
+        markTriaged(messageId);
+        setTimeout(() => {
+          pullFromQueueThenSteer(id, messageId, text, title, images, imageBlocks)
+            .then((ok) => {
+              if (!ok) unmarkTriaged(messageId);
+              triageLog(`CLONE-DIRECT-STEER session=${id} ok=${Boolean(ok)}`);
+            })
+            .catch((error) => { unmarkTriaged(messageId); triageLog(`CLONE-STEER-ERR ${String(error)}`); });
+        }, 150);
+        return;
+      }
+      if (fromAgent && title.includes('｜')) {
+        triageLog(`SKIP(clone-native-steer) session=${id} from=${senderTitle || '?'}`);
+        return;
+      }
       // ② 该会话已有在途分诊（分身还没收尾）→ **并进那个分诊**，绝不退回裸排队
       //    （2026-11-09 用户令：所有消息都立即分诊；旧版在这里直接 return = 排队 2 分钟）。
       const active = [...queueTriageRegistry.entries()]
@@ -1164,4 +1186,3 @@ export function createQueueTriage({ hub, ctx, state = {}, deps = {} }) {
     notifyCloneParent,
   };
 }
-

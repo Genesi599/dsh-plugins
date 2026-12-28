@@ -15,6 +15,8 @@ export const PACKAGE_VERSION = '0.1.0';
 export { recallMemory, indexStats, getIndex } from './memory-recall.js';
 // 2026-12-16 自动换壳：hub-desktop-ui 复用同一个 rebind 纯函数更新 tasks.json 绑定
 export { rebindTaskFile } from './rebind.js';
+// 2026-12-28 用户令：给分身发消息直接 steer，不再开分诊
+export { isCloneTitle, resolveTasklineDeliveryMode } from './clone-delivery.js';
 
 /**
  * 注册本包负责的工具。
@@ -27,6 +29,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { collectEvents, writeCloneHandoff } from 'dsh-clone-handoff';
 import { rebindTaskFile, checkRebindTarget, normalizeSessionId } from './rebind.js';
+import { resolveTasklineDeliveryMode } from './clone-delivery.js';
 import { recallMemory, indexStats, getIndex } from './memory-recall.js';
 import {
   agentNameOfTitle,
@@ -1819,13 +1822,14 @@ export function registerAgentTools({ hub, register, deps = {} }) {
         mode: {
           type: 'string',
           enum: ['triage', 'queue', 'steer', 'interrupt'],
-          description: '投递方式，默认 triage（2026-11-08 用户令：排队不再干等）。'
+          description: '投递方式。默认：常驻成员线为 triage；目标若是带「｜」的 clone/分身，自动直接 steer，绝不开分诊（2026-12-28 用户令）。'
             + 'triage = 目标在跑时**不排队**，立刻开一条「<成员>｜queue分诊」分身：它读主线上下文后判定'
             + '「纠偏/补充/紧急 → steer 进主线当前轮」还是「独立新任务 → 分身自己做」，给出交接摘要后插件自动归档回收；'
             + '目标空闲时退化为 queue（直接起一轮，不开分身）；'
             + 'queue = 老行为，真排队等它跑完当前轮（仅当你明确要「等它跑完」时用）；'
             + 'steer = 目标在跑时在下一个 step 边界把消息插进当前轮（不打断正在执行的工具调用），目标空闲时自动退化为 queue；'
-            + 'interrupt = 中断目标当前这一轮但保留已排队的后续消息（本条排进队列，等下次唤醒按序处理）',
+            + 'interrupt = 中断目标当前这一轮但保留已排队的后续消息（本条排进队列，等下次唤醒按序处理）；'
+            + '对分身传 triage 也会被当成 steer；显式 queue/interrupt 仍按请求执行',
         },
         timeoutMs: {
           type: 'number',
@@ -2059,13 +2063,20 @@ export function registerAgentTools({ hub, register, deps = {} }) {
       // 显式 mode:"queue" 仍可强制真排队；HUB_QUEUE_TRIAGE=0 全局回退旧行为。
       // 2026-11-09 用户令（返回自相矛盾修复）：**一次快照 + 单一决策**——模式、note、
       // 返回的 targetRunning、render 结论全部来自下面这一次 deps.snapshotTargetRunning。
-      const defaultMode = deps.queueTriageEnabled ? 'triage' : 'queue';
-      const requestedMode = String(args.mode || defaultMode).toLowerCase();
       const agentsSvc = hub.get('agents');
       const deliveryAgent = agentsSvc && typeof agentsSvc.get === 'function'
         ? agentsSvc.get(String(session.id)) : undefined;
       const runningSnapshot = await deps.snapshotTargetRunning(String(session.id));
       const runningNow = runningSnapshot.running;
+      // 2026-12-28 用户令：给分身发的消息直接 steer 进它的对话，不需要分诊。
+      // 只改“默认/误传 triage”两种路径；显式 queue/interrupt 与全局 HUB_QUEUE_TRIAGE=0 照旧。
+      const targetTitle = deps.titleOfSession(session);
+      const modeChoice = resolveTasklineDeliveryMode({
+        targetTitle,
+        requestedMode: args.mode,
+        triageEnabled: deps.queueTriageEnabled,
+      });
+      const requestedMode = modeChoice.mode;
       // interrupt 等 idle 的上限：调用方传 timeoutMs 就跟它走，否则用模块常量
       //（长工具 abort 可能几秒；上限太短会误报 idle:false）
       const requestedIdleWait = Number(args.timeoutMs);
@@ -2076,10 +2087,10 @@ export function registerAgentTools({ hub, register, deps = {} }) {
         requestedMode,
         running: runningNow,
         triageEnabled: deps.queueTriageEnabled,
-        targetIsTriage: isQueueTriageTitle(deps.titleOfSession(session)),
+        targetIsTriage: isQueueTriageTitle(targetTitle),
       });
       let deliveredMode = plan.mode;
-      let modeNote = plan.note;
+      let modeNote = [modeChoice.note, plan.note].filter(Boolean).join('；');
       let interrupted = false;
       let textQueued = false;
       let idleAfterInterrupt;
@@ -2112,7 +2123,7 @@ export function registerAgentTools({ hub, register, deps = {} }) {
         const callerAgentForTriage = exec && exec.agent;
         triageInfo = await deps.spawnQueueTriage({
           targetId: String(session.id),
-          targetTitle: deps.titleOfSession(session),
+          targetTitle,
           callerTitle: callerAgentForTriage ? deps.callerTitleOf(callerAgentForTriage) : '',
           callerSessionId: callerAgentForTriage && callerAgentForTriage.id !== undefined
             ? String(callerAgentForTriage.id) : '',
@@ -2150,7 +2161,7 @@ export function registerAgentTools({ hub, register, deps = {} }) {
         return {
           ok: true,
           sessionId: session.id,
-          title: deps.titleOfSession(session),
+          title: targetTitle,
           // 派活纪律（2026-10-26）：目标状态 + 排队位次，直接进工具结果供管理者当场判断
           targetRunning,
           pendingDispatches: pendingAfter,
