@@ -200,7 +200,131 @@ export function createGlobalTaskPause(options = {}) {
     audit({ event: 'dispose', paused, released: waiting.length });
   }
 
-  return { isPaused, pause, resume, enter, snapshot, dispose, bootId };
+  /** Append a structured event to the same audit stream (best-effort). */
+  function note(event, data = {}) {
+    audit({ event: String(event || 'note'), ...data });
+  }
+
+  return { isPaused, pause, resume, enter, snapshot, dispose, note, bootId };
+}
+
+/**
+ * Turn the cooperative pre-step gate into an immediate, visible pause:
+ *   pause:  cancel every agent that is running right now (keep its inbox) and
+ *           remember it; the gate stops any new model step while paused.
+ *   resume: reopen the gate first, then wake each cancelled live agent with a
+ *           continuation message so it checks real tool/file state and picks up
+ *           from the interruption instead of restarting the work.
+ *
+ * DSH has no native process-wide pause for ordinary turns, so cancelling the
+ * active turn is the only way to stop an in-flight model/tool immediately.
+ * Cancelled turns are recoverable: keepInbox preserves queued steering/followup
+ * input, and the goal driver converts an externally cancelled active goal round
+ * into a resumable paused goal that the continuation message re-arms.
+ */
+export function createGlobalTaskPauseRuntime(controller, options = {}) {
+  if (!controller) throw new Error('global task pause runtime requires a controller');
+  const logger = typeof options.log === 'function'
+    ? options.log
+    : (line) => { try { console.log(`[hub-task-pause-runtime] ${line}`); } catch { /* ignore */ } };
+  const cancelled = new Map(); // sessionId -> { at }
+
+  function liveAgents() {
+    try {
+      const list = typeof options.listAgents === 'function' ? options.listAgents() : [];
+      return Array.isArray(list) ? list : [];
+    } catch (error) {
+      logger(`listAgents failed: ${String((error && error.message) || error)}`);
+      return [];
+    }
+  }
+
+  function findAgent(sessionId) {
+    try {
+      return typeof options.getAgent === 'function' ? options.getAgent(sessionId) : undefined;
+    } catch (error) {
+      logger(`getAgent failed: ${String((error && error.message) || error)}`);
+      return undefined;
+    }
+  }
+
+  /** Arm the gate and immediately interrupt all currently running agents. */
+  function pause(meta = {}) {
+    if (controller.isPaused()) return { changed: false, cancelled: [], ...controller.snapshot() };
+    const armed = controller.pause(meta);
+    const ids = [];
+    for (const agent of liveAgents()) {
+      const id = String((agent && agent.id) || '');
+      if (!id || !agent || String(agent.status) !== 'running') continue;
+      // Record before cancel: cancel can make status transition asynchronously.
+      cancelled.set(id, { at: Date.now() });
+      try {
+        if (typeof agent.cancel !== 'function') throw new Error('agent.cancel unavailable');
+        agent.cancel({ kind: 'hook', reason: 'hub-global-pause' }, { keepInbox: true });
+        ids.push(id);
+      } catch (error) {
+        cancelled.delete(id);
+        logger(`cancel failed for ${id}: ${String((error && error.message) || error)}`);
+      }
+    }
+    logger(`immediate pause interrupted ${ids.length} running agent(s)`);
+    if (typeof controller.note === 'function') {
+      controller.note('interrupt-running', {
+        source: String(meta.source || ''), cancelled: ids.length, sessionIds: ids,
+      });
+    }
+    return { ...armed, changed: true, cancelled: ids };
+  }
+
+  /**
+   * Disarm the gate, then wake every live agent interrupted by this pause.
+   * The continuation message is never queued to a still-paused gate.
+   */
+  function resume(meta = {}) {
+    const result = controller.resume(meta);
+    const targets = [...cancelled.keys()];
+    cancelled.clear();
+    const continued = [];
+    const failed = [];
+    if (!result.changed) return { ...result, continued, failed };
+    for (const id of targets) {
+      const agent = findAgent(id);
+      if (!agent || typeof agent.followup !== 'function') {
+        failed.push(`${id}:unavailable`);
+        continue;
+      }
+      try {
+        const message = typeof options.buildMessage === 'function' ? options.buildMessage(id) : undefined;
+        if (!message) throw new Error('continuation message unavailable');
+        agent.followup(message);
+        continued.push(id);
+      } catch (error) {
+        failed.push(`${id}:${String((error && error.message) || error)}`);
+        logger(`continue failed for ${id}: ${String((error && error.message) || error)}`);
+      }
+    }
+    logger(`resumed gate; sent continuation to ${continued.length} live agent(s), unavailable/failed=${failed.length}`);
+    if (result.changed && typeof controller.note === 'function') {
+      controller.note('continue-dispatch', {
+        source: String(meta.source || ''), targets: targets.length, continued: continued.length,
+        failed: failed.map((line) => String(line).slice(0, 200)),
+      });
+    }
+    return { ...result, continued, failed };
+  }
+
+  /** Number of live agents interrupted by the current pause (waiting for continue). */
+  function interruptedCount() {
+    return cancelled.size;
+  }
+
+  /** Drop bookkeeping without waking (plugin unload); paused intent stays persisted. */
+  function dispose() {
+    cancelled.clear();
+    controller.dispose();
+  }
+
+  return { pause, resume, dispose, interruptedCount, controller };
 }
 
 /**

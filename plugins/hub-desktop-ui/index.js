@@ -20,7 +20,7 @@ import { collectEvents, writeCloneHandoff } from 'dsh-clone-handoff';
 import { registerAgentTools, recallMemory } from 'dsh-agent-tasks';
 import { registerAutoShellRotation } from './lib/shell-rotation-runtime.js';
 import { manualCloneOf, manualCloneRoundSummary, manualCloneAnalysisText } from './lib/manual-clone.js';
-import { registerGlobalTaskPause } from './lib/global-task-pause.js';
+import { registerGlobalTaskPause, createGlobalTaskPauseRuntime } from './lib/global-task-pause.js';
 // 2026-11-09 拆包：session-events 已归入 dsh-hub-core
 import {
   compactSessionEventsCached,
@@ -1671,6 +1671,29 @@ export function apply(ctx, config = {}) {
     bootId: randomUUID(),
     log: (line) => { try { console.log(`[hub-desktop-ui] task-pause: ${line}`); } catch { /* ignore */ } },
   });
+  // 2026-12-28 用户反馈「暂停全部好像没用」：只挡下一次模型请求不够，用户会看到
+  // 在途模型回复/长工具继续跑、侧栏仍显示运行中。因此点暂停时立即 cancel 当前
+  // 所有 running agent（keepInbox 保留排队输入），让它们真正停下来；再点继续时
+  // 先开闸，再给这些活 agent 发一条「从断点继续」消息。跨 Host 重启的在途任务
+  // 已随旧进程消失，继续时走下面同一套 resumeInterruptedSessions 补扫。
+  const taskPauseRuntime = createGlobalTaskPauseRuntime(globalTaskPause, {
+    listAgents: () => {
+      const agents = ctx.get('agents');
+      return agents && typeof agents.list === 'function' ? agents.list() : [];
+    },
+    getAgent: (sessionId) => {
+      const agents = ctx.get('agents');
+      return agents && typeof agents.get === 'function' ? agents.get(sessionId) : undefined;
+    },
+    buildMessage: () => noticeMessage(
+      '【全局暂停已解除 · 请继续】用户刚刚点击了「继续全部」。你上一轮的在途模型调用或工具被全局暂停中止，现在从中断处继续：\n'
+      + '1. 先检查当前 goal：如果它是 active 且已被解除武装，或处于 paused 且原本由你推进，先重新武装（update_goal action:"resume"）；已经 complete 的不要重开。\n'
+      + '2. 先只读核查最后一步工具/命令/文件写入的实际结果：已完成的不重复执行，未完成的从断点接着做；不要从头重做整项任务。\n'
+      + '3. 如果原任务其实已经完成，简短确认即可，不要开启新工作。',
+      'global-task-pause',
+    ),
+    log: (line) => { try { console.log(`[hub-desktop-ui] task-pause-runtime: ${line}`); } catch { /* ignore */ } },
+  });
   const liveRunning = new Map();   // sessionId -> boolean
   const dispatchLedger = new Map(); // sessionId -> { pending, lastAt }
   const queueTriageEnabled = QUEUE_TRIAGE_ENABLED;
@@ -2207,21 +2230,21 @@ export function apply(ctx, config = {}) {
   // 第一拍必须排在测试归档扫（25s）之前：测试标题的中断会话要先救活。
   // 重复防护：ledger 24h（持久）保证同一会话不会被多拍重复续跑。
   let resumeSweepInFlight = null;
-  let resumeSkippedByPause = false;
   /** Single-flight startup/pause recovery sweep (prevents the 12s timer and a
    *  continue click from racing the same interrupted session). */
-  const runResumeSweep = () => {
+  const runResumeSweep = (options = {}) => {
     if (!resumeInterrupted) return Promise.resolve(null);
     if (globalTaskPause.isPaused()) {
-      resumeSkippedByPause = true;
       console.log('[hub-desktop-ui] task-pause: startup resume sweep skipped (agents are globally paused)');
       return Promise.resolve(null);
     }
     if (resumeSweepInFlight) return resumeSweepInFlight;
+    const max = Number(options.max);
     const run = resumeInterruptedSessions(ctx, {
       rearmGoals: autoRearmGoals,
       rebuildGoals: autoRebuildGoals,
       rebuildMaxChain: goalRebuildMaxChain,
+      ...(Number.isSafeInteger(max) && max > 0 ? { max } : {}),
     })
       .catch((error) => {
         console.warn('[hub-desktop-ui] resume sweep crashed:', String(error));
@@ -2839,13 +2862,17 @@ export function apply(ctx, config = {}) {
      * GET  /hub/pause-all  —— 全局任务暂停状态。
      * POST /hub/pause-all  { paused: true | false } —— 一键暂停 / 继续所有任务。
      *
-     * 暂停发生在每个 agent 的下一次模型请求前（agent/pre-step 闸门）：
+     * 暂停分两层：
+     *   1) 点暂停的同一拍，立即 cancel 所有 status === 'running' 的活 agent
+     *      （keepInbox），在途模型回复/工具立刻中止，侧栏运行中计数随之下线；
+     *   2) agent/pre-step 闸门保持关闭，暂停期间新到的任务也停在模型请求前。
+     * 状态字段：
      *   - running：Host agents.list() 里 status === 'running' 的活 agent 数；
-     *   - held：已经停在闸门上的 agent 数（真正不会再发模型请求）；
-     *   - inFlight = running - held：当前在途模型调用/工具批，完成后自动停到闸门。
-     * 打开/继续都是幂等的；继续会释放全部挂起的 Promise，任务从原轮次原地接着跑。
-     * Host 重启后暂停意图仍在；只有已错过启动续跑扫时（或从上次启动恢复暂停时），
-     * 用户点继续才补跑同一套续跑扫描。
+     *   - held：停在 pre-step 闸门、尚未发模型请求的新任务数；
+     *   - interrupted：本次暂停立即中止、等待继续消息唤醒的活 agent 数；
+     *   - inFlight = running - held：取消尚未收敛完的活 agent（短暂过渡态）。
+     * 继续先开闸，再给 interrupted 的活 agent 发「从断点继续」提示；Host 重启过
+     * 则旧活句柄已不存在，改由续跑扫描恢复被中断的持久会话。暂停/继续均幂等。
      */
     hub.effect(() => server.register({
       kind: 'exact',
@@ -2874,6 +2901,9 @@ export function apply(ctx, config = {}) {
             running,
             total,
             inFlight: Math.max(0, running - snap.held),
+            // Number of live agents whose in-flight turn was interrupted by the
+            // current pause and will receive a continue message on resume.
+            interrupted: taskPauseRuntime.interruptedCount(),
             ...(error ? { error } : {}),
           };
         };
@@ -2904,16 +2934,21 @@ export function apply(ctx, config = {}) {
             return reply(400, { ok: false, error: 'body.paused must be true or false' });
           }
           let recovering = false;
+          let cancelled = 0;
+          let continued = 0;
           if (parsed.paused) {
-            globalTaskPause.pause({ source: 'sidebar-button' });
+            const result = taskPauseRuntime.pause({ source: 'sidebar-button' });
+            cancelled = Array.isArray(result.cancelled) ? result.cancelled.length : 0;
           } else {
-            const resumed = globalTaskPause.resume({ source: 'sidebar-button' });
+            const result = taskPauseRuntime.resume({ source: 'sidebar-button' });
+            continued = Array.isArray(result.continued) ? result.continued.length : 0;
+            const resumed = result;
             if (resumed.changed && resumeInterrupted
-              && (resumed.restoredFromPreviousBoot || resumeSkippedByPause)) {
-              // Do not hold the HTTP response behind a 12s-style disk sweep.
-              resumeSkippedByPause = false;
+              && resumed.restoredFromPreviousBoot) {
+              // Previous-process turns cannot be woken through live agent
+              // handles. Re-run the archived-session recovery sweep for them.
               recovering = true;
-              setTimeout(() => { void runResumeSweep(); }, 0);
+              setTimeout(() => { void runResumeSweep({ max: 1000 }); }, 0);
             }
           }
           const body = status();
@@ -2921,6 +2956,8 @@ export function apply(ctx, config = {}) {
             ...body,
             ...(parsed.paused ? { paused: true } : {}),
             recovering,
+            cancelled,
+            continued,
           });
         } catch (error) {
           reply(500, { ok: false, error: String((error && error.message) || error) });

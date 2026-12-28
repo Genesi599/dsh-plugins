@@ -7887,7 +7887,7 @@ function HubWorkspaces(props) {
       // running = Host 活 agent 中 status==='running'；held = 已真正停在闸门；
       // inFlight = running-held 为仍在收尾当前模型请求/工具的任务。
       const [taskPause, setTaskPause] = React.useState({
-        paused: false, held: 0, running: null, total: null, inFlight: null, loaded: false,
+        paused: false, held: 0, running: null, total: null, inFlight: null, interrupted: 0, loaded: false,
       });
       const [taskPauseBusy, setTaskPauseBusy] = React.useState(false);
       const [taskPauseError, setTaskPauseError] = React.useState('');
@@ -7900,6 +7900,7 @@ function HubWorkspaces(props) {
           running: num(data && data.running),
           total: num(data && data.total),
           inFlight: num(data && data.inFlight),
+          interrupted: Math.max(0, num(data && data.interrupted) || 0),
           loaded: true,
         });
       };
@@ -8216,8 +8217,8 @@ function HubWorkspaces(props) {
       const pauseButtonTitle = taskPauseError
         ? `操作失败：${taskPauseError}（点击重试）`
         : taskPause.paused
-          ? `已全局暂停：${taskPause.held} 条停在模型调用前${pauseInFlight > 0 ? `；另有 ${pauseInFlight} 条在途，将在当前请求/工具结束后的下一安全点停下` : ''}。点此继续全部：原地放行，不取消工具、不丢上下文。`
-          : `一键暂停所有正在运行任务：${taskPause.running === null ? '正在读取运行数…' : `当前 ${taskPause.running} 条运行中`}。每条任务在当前模型调用/工具批完成后、下一次模型请求前停住；不强制中断在途操作。`;
+          ? `已全局暂停：${taskPause.interrupted > 0 ? `已立即中止 ${taskPause.interrupted} 条任务的在途操作` : '当前没有在途任务'}${taskPause.held > 0 ? `；另有 ${taskPause.held} 条新任务停在模型调用前` : ''}${taskPause.interrupted === 0 && taskPause.held === 0 && pauseInFlight > 0 ? `；${pauseInFlight} 条正在停止` : ''}。点此继续全部：自动提示各任务核查断点后继续。`
+          : `一键暂停所有正在运行任务：${taskPause.running === null ? '正在读取运行数…' : `当前 ${taskPause.running} 条运行中`}。点击后立即中止所有在途模型回复/工具调用，并阻止新任务发起模型请求，直到点继续全部。`;
       const pauseButton = h('button', {
         type: 'button',
         'data-hub-task-pause': '1',
@@ -11336,7 +11337,6 @@ ctx.effect(() => {
     };
   },
 });
-
 
 
 
