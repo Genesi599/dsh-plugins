@@ -7880,6 +7880,69 @@ function HubWorkspaces(props) {
         const timer = setInterval(load, 15000);
         return () => { cancelled = true; clearInterval(timer); };
       }, []);
+      // —— 一键暂停/继续所有任务（2026-12-28 用户令，放在重启按钮旁）——
+      // Host 的 /hub/pause-all 在每条 agent 的下一次模型调用前设闸：
+      //   paused=true   → 新到闸门的任务挂起；在途请求/工具批先跑完再到下一安全点停；
+      //   paused=false  → 原地释放同一批 Promise，不取消工具、不塞提示、不换 goal。
+      // running = Host 活 agent 中 status==='running'；held = 已真正停在闸门；
+      // inFlight = running-held 为仍在收尾当前模型请求/工具的任务。
+      const [taskPause, setTaskPause] = React.useState({
+        paused: false, held: 0, running: null, total: null, inFlight: null, loaded: false,
+      });
+      const [taskPauseBusy, setTaskPauseBusy] = React.useState(false);
+      const [taskPauseError, setTaskPauseError] = React.useState('');
+      const taskPauseBusyRef = React.useRef(false);
+      const applyTaskPauseState = (data) => {
+        const num = (value) => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
+        setTaskPause({
+          paused: Boolean(data && data.paused),
+          held: Math.max(0, num(data && data.held) || 0),
+          running: num(data && data.running),
+          total: num(data && data.total),
+          inFlight: num(data && data.inFlight),
+          loaded: true,
+        });
+      };
+      React.useEffect(() => {
+        let cancelled = false;
+        const load = async () => {
+          if (taskPauseBusyRef.current) return;
+          try {
+            const res = await fetch('/hub/pause-all', { cache: 'no-store' });
+            const data = await res.json().catch(() => null);
+            if (cancelled || taskPauseBusyRef.current || !res.ok || !data || !data.ok) return;
+            applyTaskPauseState(data);
+          } catch (error) { /* Host 正在重启：下一拍再取 */ }
+        };
+        load();
+        const timer = setInterval(load, 2000);
+        return () => { cancelled = true; clearInterval(timer); };
+      }, []);
+      const toggleTaskPause = async () => {
+        if (taskPauseBusyRef.current) return;
+        const desired = !taskPause.paused;
+        taskPauseBusyRef.current = true;
+        setTaskPauseBusy(true);
+        setTaskPauseError('');
+        try {
+          const res = await fetch('/hub/pause-all', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ paused: desired }),
+          });
+          const data = await res.json().catch(() => null);
+          if (data && typeof data.paused === 'boolean') applyTaskPauseState(data);
+          if (!res.ok || !data || !data.ok) {
+            throw new Error((data && data.error) || `HTTP ${res.status}`);
+          }
+        } catch (error) {
+          console.error('[hub-desktop-ui] toggle pause-all failed', error);
+          setTaskPauseError(String((error && error.message) || error));
+        } finally {
+          taskPauseBusyRef.current = false;
+          setTaskPauseBusy(false);
+        }
+      };
       // 其它插件挂在同一个 footer 槽里的入口（cordis-panel / scifork 等）：CSS 已把它们
       // 视觉隐藏（见 apply() 注入的样式），这里把它们的**文字标签**收进本卡的「⋯」菜单，
       // 点菜单项 = 点原来那个隐藏元素，功能不丢（2026-10-21 单卡合并）。
@@ -8142,6 +8205,42 @@ function HubWorkspaces(props) {
           },
         }, entry.label)),
       ) : null;
+      const pauseInFlight = taskPause.inFlight !== null
+        ? taskPause.inFlight
+        : Math.max(0, (taskPause.running || 0) - taskPause.held);
+      const pauseButtonLabel = taskPauseBusy
+        ? '处理中…'
+        : taskPauseError
+          ? (taskPause.paused ? '继续失败' : '暂停失败')
+          : taskPause.paused ? '▶ 继续全部' : '⏸ 暂停全部';
+      const pauseButtonTitle = taskPauseError
+        ? `操作失败：${taskPauseError}（点击重试）`
+        : taskPause.paused
+          ? `已全局暂停：${taskPause.held} 条停在模型调用前${pauseInFlight > 0 ? `；另有 ${pauseInFlight} 条在途，将在当前请求/工具结束后的下一安全点停下` : ''}。点此继续全部：原地放行，不取消工具、不丢上下文。`
+          : `一键暂停所有正在运行任务：${taskPause.running === null ? '正在读取运行数…' : `当前 ${taskPause.running} 条运行中`}。每条任务在当前模型调用/工具批完成后、下一次模型请求前停住；不强制中断在途操作。`;
+      const pauseButton = h('button', {
+        type: 'button',
+        'data-hub-task-pause': '1',
+        'aria-pressed': taskPause.paused ? 'true' : 'false',
+        title: pauseButtonTitle,
+        onClick: toggleTaskPause,
+        style: {
+          flex: '0 0 auto', height: '18px', padding: '0 7px', borderRadius: '9px',
+          border: `1px solid ${taskPauseError
+            ? 'var(--dsw-alias-state-error-primary, #e06c75)'
+            : taskPause.paused
+              ? 'var(--dsw-alias-state-warning-primary, #c9a227)'
+              : 'var(--dsw-alias-border-l1)'}`,
+          background: taskPause.paused ? 'rgba(201,162,39,0.14)' : 'transparent',
+          color: taskPauseError
+            ? 'var(--dsw-alias-state-error-primary, #e06c75)'
+            : taskPause.paused
+              ? 'var(--dsw-alias-state-warning-primary, #c9a227)'
+              : 'var(--dsw-alias-label-secondary)',
+          cursor: taskPauseBusy ? 'progress' : 'pointer', fontSize: '9.5px',
+          opacity: taskPauseBusy ? 0.7 : 1, whiteSpace: 'nowrap',
+        },
+      }, pauseButtonLabel);
       if (!wide) {
         // 折叠态（56px 图标轨）：**只占一个图标**（2026-10-21 用户要求），点开是同一份余额明细
         return h(
@@ -8201,11 +8300,14 @@ function HubWorkspaces(props) {
           h('span', {
             style: {
               width: '6px', height: '6px', borderRadius: '50%',
-              background: 'var(--dsw-alias-state-success-primary)',
+              background: taskPause.paused
+                ? 'var(--dsw-alias-state-warning-primary, #c9a227)'
+                : 'var(--dsw-alias-state-success-primary)',
               flex: '0 0 auto',
             },
           }),
           h('span', { style: { fontWeight: 600, color: 'var(--dsw-alias-label-primary)', flex: '1 1 auto', minWidth: 0 } }, 'AI-Agent-Hub'),
+          pauseButton,
           h('button', {
             type: 'button',
             title: recording
@@ -11234,9 +11336,6 @@ ctx.effect(() => {
     };
   },
 });
-
-
-
 
 
 

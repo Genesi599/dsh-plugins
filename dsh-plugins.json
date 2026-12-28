@@ -1,12 +1,12 @@
 {
-  "exportedAt": "2026-12-25T01:13:11.151Z",
+  "exportedAt": "2026-12-28T05:03:24.128Z",
   "plugins": [
     {
       "dir": "hub-desktop-ui",
       "name": "dsh-hub-desktop-ui",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "description": "Compact DSH front-end: sidebar status card, project and task-line integration, in-session group chat room, and a guided new-project dialog. Follows the DSH theme as-is.",
-      "files": 14
+      "files": 15
     },
     {
       "dir": "project-room",

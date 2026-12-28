@@ -20,6 +20,7 @@ import { collectEvents, writeCloneHandoff } from 'dsh-clone-handoff';
 import { registerAgentTools, recallMemory } from 'dsh-agent-tasks';
 import { registerAutoShellRotation } from './lib/shell-rotation-runtime.js';
 import { manualCloneOf, manualCloneRoundSummary, manualCloneAnalysisText } from './lib/manual-clone.js';
+import { registerGlobalTaskPause } from './lib/global-task-pause.js';
 // 2026-11-09 拆包：session-events 已归入 dsh-hub-core
 import {
   compactSessionEventsCached,
@@ -1660,6 +1661,16 @@ export function apply(ctx, config = {}) {
   const autoRebuildGoals = config.autoRebuildExhaustedGoals !== false;
   // 同一条链最多连续重建几次（默认 3；profile 里可配 config.goalRebuildMaxChain）。
   const goalRebuildMaxChain = Number(config.goalRebuildMaxChain) || undefined;
+  // —— 全局任务暂停闸门（2026-12-28 用户令：重启按钮旁一键暂停/继续所有正在运行任务）——
+  // DSH 没有全局 stop/pause 开关；每个 agent 在每次模型请求前的 agent/pre-step
+  // 经过这里。暂停时把这一拍挂起，继续时释放同一批 Promise，不取消工具、不改 goal、
+  // 不往对话里塞提示。当前在途的模型调用/工具批先完成，下一拍才会停在安全点。
+  // 状态落盘：Host 意外重启后仍保持暂停，并跳过下面的自动续跑；点继续才恢复。
+  const globalTaskPause = registerGlobalTaskPause(ctx, {
+    stateFile: join(hostRoot(ctx), '.hub', 'global-task-pause.json'),
+    bootId: randomUUID(),
+    log: (line) => { try { console.log(`[hub-desktop-ui] task-pause: ${line}`); } catch { /* ignore */ } },
+  });
   const liveRunning = new Map();   // sessionId -> boolean
   const dispatchLedger = new Map(); // sessionId -> { pending, lastAt }
   const queueTriageEnabled = QUEUE_TRIAGE_ENABLED;
@@ -2195,19 +2206,34 @@ export function apply(ctx, config = {}) {
   // 若其尾部其实是 interrupted，单次扫写会永远错过；晚几拍它闲下来就能补上）。
   // 第一拍必须排在测试归档扫（25s）之前：测试标题的中断会话要先救活。
   // 重复防护：ledger 24h（持久）保证同一会话不会被多拍重复续跑。
+  let resumeSweepInFlight = null;
+  let resumeSkippedByPause = false;
+  /** Single-flight startup/pause recovery sweep (prevents the 12s timer and a
+   *  continue click from racing the same interrupted session). */
+  const runResumeSweep = () => {
+    if (!resumeInterrupted) return Promise.resolve(null);
+    if (globalTaskPause.isPaused()) {
+      resumeSkippedByPause = true;
+      console.log('[hub-desktop-ui] task-pause: startup resume sweep skipped (agents are globally paused)');
+      return Promise.resolve(null);
+    }
+    if (resumeSweepInFlight) return resumeSweepInFlight;
+    const run = resumeInterruptedSessions(ctx, {
+      rearmGoals: autoRearmGoals,
+      rebuildGoals: autoRebuildGoals,
+      rebuildMaxChain: goalRebuildMaxChain,
+    })
+      .catch((error) => {
+        console.warn('[hub-desktop-ui] resume sweep crashed:', String(error));
+        recordResumeSweep(ctx, { resumed: [], skipped: [], crashed: String(error && error.message) });
+      })
+      .finally(() => { if (resumeSweepInFlight === run) resumeSweepInFlight = null; });
+    resumeSweepInFlight = run;
+    return run;
+  };
   if (resumeInterrupted) {
     for (const delay of [12000, 90000, 240000]) {
-      const timer = setTimeout(() => {
-          resumeInterruptedSessions(ctx, {
-            rearmGoals: autoRearmGoals,
-            rebuildGoals: autoRebuildGoals,
-            rebuildMaxChain: goalRebuildMaxChain,
-          })
-          .catch((error) => {
-            console.warn('[hub-desktop-ui] resume sweep crashed:', String(error));
-            recordResumeSweep(ctx, { resumed: [], skipped: [], crashed: String(error && error.message) });
-          });
-      }, delay);
+      const timer = setTimeout(() => { void runResumeSweep(); }, delay);
       if (typeof timer.unref === 'function') timer.unref();
     }
   }
@@ -2808,6 +2834,99 @@ export function apply(ctx, config = {}) {
         }
       },
     }), 'hub-desktop-ui:/hub/running-count');
+
+    /**
+     * GET  /hub/pause-all  —— 全局任务暂停状态。
+     * POST /hub/pause-all  { paused: true | false } —— 一键暂停 / 继续所有任务。
+     *
+     * 暂停发生在每个 agent 的下一次模型请求前（agent/pre-step 闸门）：
+     *   - running：Host agents.list() 里 status === 'running' 的活 agent 数；
+     *   - held：已经停在闸门上的 agent 数（真正不会再发模型请求）；
+     *   - inFlight = running - held：当前在途模型调用/工具批，完成后自动停到闸门。
+     * 打开/继续都是幂等的；继续会释放全部挂起的 Promise，任务从原轮次原地接着跑。
+     * Host 重启后暂停意图仍在；只有已错过启动续跑扫时（或从上次启动恢复暂停时），
+     * 用户点继续才补跑同一套续跑扫描。
+     */
+    hub.effect(() => server.register({
+      kind: 'exact',
+      path: '/hub/pause-all',
+      handler: async (req, res) => {
+        const reply = (status, body) => {
+          res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+          res.end(JSON.stringify(body));
+        };
+        const status = () => {
+          const snap = globalTaskPause.snapshot();
+          let running = 0;
+          let total = 0;
+          let error = '';
+          try {
+            const agents = hub.get('agents');
+            const list = agents && typeof agents.list === 'function' ? agents.list() : [];
+            total = list.length;
+            running = list.filter((a) => a && String(a.status) === 'running').length;
+          } catch (caught) {
+            error = String((caught && caught.message) || caught);
+          }
+          return {
+            ok: !error,
+            ...snap,
+            running,
+            total,
+            inFlight: Math.max(0, running - snap.held),
+            ...(error ? { error } : {}),
+          };
+        };
+        try {
+          if (req.method === 'GET') {
+            const body = status();
+            reply(body.ok ? 200 : 500, body);
+            return;
+          }
+          if (req.method !== 'POST') {
+            reply(405, { ok: false, error: 'GET or POST only' });
+            return;
+          }
+          const chunks = [];
+          let size = 0;
+          for await (const chunk of req) {
+            size += chunk.length;
+            if (size > 16384) return reply(413, { ok: false, error: 'request body too large' });
+            chunks.push(chunk);
+          }
+          let parsed;
+          try {
+            parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          } catch {
+            return reply(400, { ok: false, error: 'invalid JSON body' });
+          }
+          if (!parsed || typeof parsed.paused !== 'boolean') {
+            return reply(400, { ok: false, error: 'body.paused must be true or false' });
+          }
+          let recovering = false;
+          if (parsed.paused) {
+            globalTaskPause.pause({ source: 'sidebar-button' });
+          } else {
+            const resumed = globalTaskPause.resume({ source: 'sidebar-button' });
+            if (resumed.changed && resumeInterrupted
+              && (resumed.restoredFromPreviousBoot || resumeSkippedByPause)) {
+              // Do not hold the HTTP response behind a 12s-style disk sweep.
+              resumeSkippedByPause = false;
+              recovering = true;
+              setTimeout(() => { void runResumeSweep(); }, 0);
+            }
+          }
+          const body = status();
+          reply(body.ok ? 200 : 500, {
+            ...body,
+            ...(parsed.paused ? { paused: true } : {}),
+            recovering,
+          });
+        } catch (error) {
+          reply(500, { ok: false, error: String((error && error.message) || error) });
+        }
+      },
+    }), 'hub-desktop-ui:/hub/pause-all');
 
     /**
      * GET /hub/mem —— Host 内存分解（2026-12-12）。
