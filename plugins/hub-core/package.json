@@ -1,6 +1,6 @@
 {
   "name": "dsh-hub-core",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "type": "module",
   "description": "Shared host-side primitives for the AI-Agent-Hub DSH plugins: repo-root detection, session-title parsing, and session event reading. Nothing here mounts UI or registers tools — every other ai-agent-hub plugin depends on this one.",
   "main": "index.js",

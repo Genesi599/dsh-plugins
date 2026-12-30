@@ -64,7 +64,13 @@ export function hostRoot(hub) {
     const registry = hub && typeof hub.get === 'function' ? hub.get('workspaceRegistry') : null;
     const list = registry && typeof registry.list === 'function' ? registry.list() : [];
     const paths = (list || []).map((workspace) => workspace && workspace.path).filter(Boolean);
-    const hit = paths.find((path) => looksLikeHubRoot(path));
+    // 2026-12-19：优先「带 hub 插件源码的仓库」= 真正的 hub 根（AI-Agent-Hub）。
+    // 装进 profile node_modules 的副本跑不到 ②/③ 锚点（不在仓库目录里）→ 走本兜底；
+    // 实机 registry 第一个合格工作区是 D:\\Projects\\scifork-bone（也带 .hub+ .git），
+    // 旧写法会整树读写错仓库（手机端头像只剩内置默认表 → 多数显示 🤖，order/pinned 也写错地方）。
+    const candidates = paths.filter((path) => looksLikeHubRoot(path));
+    const ownsHubPlugins = (path) => existsSync(join(path, 'dsh', 'plugins', 'hub-core')) || existsSync(join(path, 'dsh', 'plugins', 'hub-sync-bridge'));
+    const hit = candidates.find(ownsHubPlugins) || candidates[0];
     if (hit) return hit;
     const first = paths[0];
     if (first) return first;

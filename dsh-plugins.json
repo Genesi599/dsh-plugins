@@ -1,5 +1,5 @@
 {
-  "exportedAt": "2026-12-28T13:44:10.466Z",
+  "exportedAt": "2026-12-30T06:40:06.388Z",
   "plugins": [
     {
       "dir": "hub-desktop-ui",
@@ -67,7 +67,7 @@
     {
       "dir": "hub-core",
       "name": "dsh-hub-core",
-      "version": "0.1.11",
+      "version": "0.1.12",
       "description": "Shared host-side primitives for the AI-Agent-Hub DSH plugins: repo-root detection, session-title parsing, and session event reading. Nothing here mounts UI or registers tools — every other ai-agent-hub plugin depends on this one.",
       "files": 13
     },

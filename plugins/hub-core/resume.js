@@ -310,7 +310,7 @@ export async function resumeInterruptedSessions(ctx, { force = false, only = '',
       continue;
     } finally {
       try {
-        const dispose = observation && observation[Symbol.asyncDispose];
+        const dispose = observation && (observation[Symbol.asyncDispose] || observation[Symbol.dispose]);
         if (typeof dispose === 'function') await dispose.call(observation);
       } catch { /* 释放失败不影响主流程 */ }
     }
