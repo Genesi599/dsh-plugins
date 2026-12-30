@@ -39,6 +39,23 @@ window.__ModuleLoader__.load({
       return { project, member };
     }
 
+    /**
+     * 重命名分身时只编辑「｜」后面的标签；项目与父角色（含分隔符）原样保留，
+     * 这样改名后仍挂在原本体下面，不会被判成新成员或掉进未分组。
+     */
+    function cloneRenameParts(fullTitle, project, member) {
+      let text = String(fullTitle || '').trim();
+      if (!text.includes(SEP)) {
+        const fallbackMember = String(member || '').trim();
+        if (fallbackMember.includes('｜')) {
+          text = project ? `${project}${SEP}${fallbackMember}` : fallbackMember;
+        }
+      }
+      const at = text.indexOf('｜');
+      if (at <= 0) return { prefix: '', value: text };
+      return { prefix: text.slice(0, at + 1), value: text.slice(at + 1).trim() };
+    }
+
     function formatDuration(ms) {
       const total = Math.max(0, Math.floor(ms / 1000));
       const hh = Math.floor(total / 3600);
@@ -363,6 +380,8 @@ window.__ModuleLoader__.load({
 .pr-modal { position: fixed; inset: 0; z-index: 1001; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.45); }
 .pr-modal-box { width: min(420px, 88vw); padding: 14px; border-radius: 10px; background-color: #141a1b; background-image: linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base)); border: 1px solid var(--dsw-alias-border-l2); box-shadow: 0 18px 48px rgba(0,0,0,.5); }
 .pr-modal-title { font-size: calc((13px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); font-weight: 600; margin-bottom: 8px; }
+.pr-modal-prefix { margin-bottom: 6px; color: var(--dsw-alias-label-secondary); font-size: calc((11.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); overflow-wrap: anywhere; }
+.pr-modal-error { margin-top: 6px; color: var(--dsw-alias-state-error-primary, #f87171); font-size: calc((11px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); overflow-wrap: anywhere; }
 .pr-modal-input { width: 100%; box-sizing: border-box; height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: calc((12.5px + var(--dsh-content-font-delta, 0px)) * var(--hub-sidebar-font-scale, 1)); outline: none; }
 .pr-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 /* 头部「+ 新项目」按钮 */
@@ -797,6 +816,7 @@ function summarizeMessage(raw) {
         return () => window.removeEventListener('mousedown', onDown);
       }, [menu]);
       const [renaming, setRenaming] = React.useState(null); // { id, value }
+      const [renameError, setRenameError] = React.useState('');
       const [newProject, setNewProject] = React.useState(null); // { name, member, busy, msg }
       const [settings, setSettings] = React.useState(null); // { manager, msg } 或 null
       const [menuMsg, setMenuMsg] = React.useState('');
@@ -1570,7 +1590,7 @@ function summarizeMessage(raw) {
         }
       };
 
-      /** 右键菜单：本体 → 改名 / 归档 / 创建分身… / 复制；分身 → 回收分身（完整回收）/ 复制 */
+      /** 右键菜单：本体 → 改名 / 归档 / 创建分身… / 复制；分身 → 重命名 / 回收分身（完整回收）/ 复制 */
       const renderMenu = () => {
         if (!menu) return null;
         const isClone = menu.kind === 'clone';
@@ -1629,8 +1649,15 @@ function summarizeMessage(raw) {
           onContextMenu: (event) => { event.preventDefault(); event.stopPropagation(); },
         };
         if (isClone) {
+          const openCloneRename = () => {
+            const parts = cloneRenameParts(menu.fullTitle, menu.project, menu.name);
+            setRenameError('');
+            setRenaming({ id: menu.id, clone: Boolean(parts.prefix), prefix: parts.prefix, value: parts.value });
+            close();
+          };
           return h('div', common,
             head,
+            h('button', { className: 'pr-menu-item', onClick: (event) => { event.stopPropagation(); openCloneRename(); } }, '重命名分身…'),
             h('button', { className: 'pr-menu-item', onClick: (event) => { event.stopPropagation(); recycleClone(); } }, '回收分身（归档，可恢复）'),
             h('button', { className: 'pr-menu-item', onClick: (event) => { event.stopPropagation(); copy(menu.id, ' sessionId'); } }, '复制 sessionId'),
             h('button', { className: 'pr-menu-item', onClick: (event) => { event.stopPropagation(); copy(menu.name, '分身名'); } }, '复制分身名'),
@@ -1666,7 +1693,12 @@ function summarizeMessage(raw) {
         }, '归档这个会话');
         return h('div', common,
           head,
-          h('button', { className: 'pr-menu-item', onClick: () => { setRenaming({ id: menu.id, value: menu.name }); close(); } }, '改名…'),
+          h('button', { className: 'pr-menu-item', onClick: () => {
+            const fullTitle = menu.fullTitle || (menu.project ? `${menu.project}${SEP}${menu.name}` : menu.name);
+            setRenameError('');
+            setRenaming({ id: menu.id, clone: false, prefix: '', value: fullTitle });
+            close();
+          } }, '改名…'),
           archiveBtn,
           menu.project ? h('button', { className: 'pr-menu-item', onClick: (event) => { event.stopPropagation(); openSpawn(); } }, '创建分身…') : null,
           h('button', { className: 'pr-menu-item', onClick: () => { copy(menu.id, ' sessionId'); } }, '复制 sessionId'),
@@ -1946,35 +1978,47 @@ function summarizeMessage(raw) {
       const renderRename = () => {
         if (!renaming) return null;
         const submit = async () => {
-          const title = String(renaming.value || '').trim();
-          if (!title) return;
+          const edited = String(renaming.value || '').trim();
+          if (!edited) {
+            setRenameError(renaming.clone ? '分身名称不能为空' : '标题不能为空');
+            return;
+          }
+          if (renaming.clone && (edited.includes('｜') || /[\r\n]/.test(edited))) {
+            setRenameError('分身名称请勿包含「｜」或换行');
+            return;
+          }
+          const title = renaming.clone ? `${renaming.prefix || ''}${edited}` : edited;
+          setRenameError('');
           try {
             const res = await fetch(`${API}/rename`, {
               method: 'POST', headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ sessionId: renaming.id, title }),
             });
             const data = await res.json();
-            if (data && data.ok) { setRenaming(null); return; }
-            setMenuMsg(`改名失败：${(data && data.error) || '未知'}`);
+            if (data && data.ok) { setRenaming(null); setRenameError(''); return; }
+            setRenameError(`改名失败：${(data && data.error) || '未知'}`);
           } catch (error) {
-            setMenuMsg(`改名失败：${String((error && error.message) || error)}`);
+            setRenameError(`改名失败：${String((error && error.message) || error)}`);
           }
         };
-        return h('div', { className: 'pr-modal', onClick: () => setRenaming(null) },
+        return h('div', { className: 'pr-modal', onClick: () => { setRenaming(null); setRenameError(''); } },
           h('div', { className: 'pr-modal-box', onClick: (event) => event.stopPropagation() },
-            h('div', { className: 'pr-modal-title' }, '改会话标题'),
+            h('div', { className: 'pr-modal-title' }, renaming.clone ? '重命名分身' : '改会话标题'),
+            renaming.clone && renaming.prefix ? h('div', { className: 'pr-modal-prefix' }, renaming.prefix) : null,
             h('input', {
               className: 'pr-modal-input',
               value: renaming.value,
               autoFocus: true,
-              onChange: (event) => setRenaming({ ...renaming, value: event.target.value }),
+              'aria-label': renaming.clone ? '分身名称' : '会话标题',
+              onChange: (event) => { setRenameError(''); setRenaming({ ...renaming, value: event.target.value }); },
               onKeyDown: (event) => {
                 if (event.key === 'Enter') submit();
-                if (event.key === 'Escape') setRenaming(null);
+                if (event.key === 'Escape') { setRenaming(null); setRenameError(''); }
               },
             }),
+            renameError ? h('div', { className: 'pr-modal-error', role: 'alert' }, renameError) : null,
             h('div', { className: 'pr-modal-actions' },
-              h('button', { className: 'pr-btn', onClick: () => setRenaming(null) }, '取消'),
+              h('button', { className: 'pr-btn', onClick: () => { setRenaming(null); setRenameError(''); } }, '取消'),
               h('button', { className: 'pr-btn primary', onClick: submit }, '保存'),
             ),
           ),
@@ -2204,7 +2248,9 @@ function summarizeMessage(raw) {
                       },
                       onDoubleClick: (event) => {
                         event.stopPropagation();
-                        setRenaming({ id: m.id, value: m.name });
+                        const sess = byId[m.id] || {};
+                        setRenameError('');
+                        setRenaming({ id: m.id, clone: false, prefix: '', value: sess.displayTitle || sess.title || `${m.project}${SEP}${m.name}` });
                       },
                       onClick: (event) => {
                         event.stopPropagation();

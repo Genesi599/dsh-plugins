@@ -211,6 +211,35 @@ function recordManualClone(hub, childId, info) {
   }
 }
 
+/**
+ * 手动分身改名后同步标记表里的 title（2026-12-30 用户令「分身要支持右键重命名」）。
+ * 只改已登记条目的 title；parentSessionId / createdAt / via 原样保留，守卫仍按 id 识别。
+ */
+export function updateManualCloneTitle(hub, sessionId, title) {
+  try {
+    const file = join(hostRoot(hub), '.hub', 'manual-clones.json');
+    if (!existsSync(file)) return false;
+    let map = {};
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) map = parsed;
+    } catch { return false; }
+    const sid = String(sessionId || '').trim();
+    const bare = sid.replace(/^session-/, '');
+    const keys = [sid, bare, `session-${bare}`].filter((key, index, all) => key && all.indexOf(key) === index);
+    for (const key of keys) {
+      if (!map[key] || typeof map[key] !== 'object' || Array.isArray(map[key])) continue;
+      map[key] = { ...map[key], title: String(title) };
+      writeFileAtomic(file, JSON.stringify(map, null, 2));
+      return true;
+    }
+    return false;
+  } catch (error) {
+    console.warn(`[project-room] update manual clone title failed: ${String((error && error.message) || error)}`);
+    return false;
+  }
+}
+
 export function apply(ctx, config = {}) {
   ctx.inject(['webServer'], (hub) => {
     const server = hub.webServer;
@@ -601,7 +630,9 @@ export function apply(ctx, config = {}) {
       for (const candidate of variants) {
         try {
           const value = await controller.rename({ sessionId: candidate, title });
-          json(res, 200, { ok: true, title: (value && value.title) || title });
+          const actualTitle = (value && value.title) || title;
+          updateManualCloneTitle(hub, sessionId, actualTitle);
+          json(res, 200, { ok: true, title: actualTitle });
           return;
         } catch (error) {
           lastError = String((error && error.message) || error);
